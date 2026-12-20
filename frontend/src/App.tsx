@@ -1,33 +1,87 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { Navbar } from "./components/layout";
 import { ToastProvider } from "./components/ui";
+import { AuthProvider } from "./features/auth/AuthContext";
 import { DesignSystemPage } from "./pages/DesignSystemPage";
+import { LandingPage } from "./pages/LandingPage";
+import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { RegisterPage } from "./pages/RegisterPage";
+import { RoleDashboardPlaceholderPage } from "./pages/RoleDashboardPlaceholderPage";
 import { SystemStatusPage } from "./pages/SystemStatusPage";
 
 const queryClient = new QueryClient();
 
-const navLinks = [
-  { label: "System Status", to: "/" },
+const utilityNavLinks = [
+  { label: "Home", to: "/" },
+  { label: "System Status", to: "/status" },
   { label: "Design System", to: "/design-system" },
 ];
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <BrowserRouter>
-          <div className="min-h-screen bg-surface-page text-ink-900">
-            <Navbar links={navLinks} />
+      <AuthProvider>
+        <ToastProvider>
+          <BrowserRouter>
             <Routes>
-              <Route path="/" element={<SystemStatusPage />} />
-              <Route path="/design-system" element={<DesignSystemPage />} />
-              <Route path="*" element={<NotFoundPage />} />
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+
+              {/* TEMPORARY_PLACEHOLDER: Replaced by real PatientDashboard (Step 6) */}
+              <Route
+                path="/patient"
+                element={
+                  <ProtectedRoute requiredRole="patient">
+                    <RoleDashboardPlaceholderPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* TEMPORARY_PLACEHOLDER: Replaced by real DoctorDashboard (Step 7) */}
+              <Route
+                path="/doctor"
+                element={
+                  <ProtectedRoute requiredRole="doctor">
+                    <RoleDashboardPlaceholderPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/status"
+                element={
+                  <div className="min-h-screen bg-surface-page text-ink-900">
+                    <Navbar links={utilityNavLinks} />
+                    <SystemStatusPage />
+                  </div>
+                }
+              />
+              <Route
+                path="/design-system"
+                element={
+                  <div className="min-h-screen bg-surface-page text-ink-900">
+                    <Navbar links={utilityNavLinks} />
+                    <DesignSystemPage />
+                  </div>
+                }
+              />
+              <Route
+                path="*"
+                element={
+                  <div className="min-h-screen bg-surface-page text-ink-900">
+                    <Navbar links={utilityNavLinks} />
+                    <NotFoundPage />
+                  </div>
+                }
+              />
             </Routes>
-          </div>
-        </BrowserRouter>
-      </ToastProvider>
+          </BrowserRouter>
+        </ToastProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

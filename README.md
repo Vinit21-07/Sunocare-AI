@@ -8,8 +8,8 @@ SunoCare AI is an inclusive multilingual healthcare communication and documentat
 | --- | --- | --- |
 | Project scaffold & documentation | Done | Initial repository structure, rulebook, and docs created |
 | Docker & dev environment | In progress | FastAPI, React, PostgreSQL, and Docker Compose setup |
-| Frontend design system & UI | Not started | — |
-| Authentication & roles | Not started | — |
+| Frontend design system & landing page | Done | Tailwind v4 theme, UI components, `/design-system`, and landing page |
+| Authentication & roles | In progress | Argon2id registration/login, HttpOnly JWT cookies, and role guards |
 | Voice recording & audio pipeline | Not started | — |
 | Speech-to-text, translation & TTS | Not started | — |
 | AI symptom intake & structured reports | Not started | — |

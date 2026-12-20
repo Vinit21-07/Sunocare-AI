@@ -7,6 +7,7 @@
 - **Frontend (planned):** React + TypeScript + Vite + Tailwind CSS
 - **Backend (planned):** FastAPI (Python 3.12) with Pydantic schemas and typed service/provider layers
 - **Database (planned):** PostgreSQL with SQLAlchemy ORM and Alembic migrations
+  - `users` table (implemented in Step 5): `id` (UUID), `email` (unique, lowercase), `password_hash` (Argon2id), `full_name`, `role` (`patient` | `doctor`), `is_active`, `terms_accepted_at`, `created_at`, `updated_at`
 - **Containerization (planned):** Docker Compose orchestrating frontend, backend, and PostgreSQL services
 
 ## 2. AI Provider Interfaces (Planned)

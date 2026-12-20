@@ -17,8 +17,11 @@ class Settings(BaseSettings):
     POSTGRES_PASSWORD: str = "dev_password_change_me"
     DATABASE_URL: str = "postgresql+psycopg://sunocare:dev_password_change_me@db:5432/sunocare"
 
+    ENVIRONMENT: str = "development"
     BACKEND_SECRET_KEY: str = "replace-with-generated-value"
-    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
+    COOKIE_NAME: str = "sunocare_session"
+    COOKIE_SECURE: bool = False
     CORS_ORIGINS: str = "http://localhost:5173"
 
     AI_PROVIDER: str = "none"
@@ -32,8 +35,12 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> list[str]:
-        """Parse comma-separated CORS origins into a clean list."""
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        """Parse comma-separated CORS origins into a clean list (never '*')."""
+        return [
+            origin.strip()
+            for origin in self.CORS_ORIGINS.split(",")
+            if origin.strip() and origin.strip() != "*"
+        ]
 
     @property
     def ai_configured(self) -> bool:

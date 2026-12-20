@@ -102,6 +102,7 @@
     font-family: var(--font-sans);
     background-color: var(--color-surface-page);
     color: var(--color-ink-900);
+    scroll-behavior: smooth;
   }
 
   /* Consistent 2px brand focus ring for keyboard navigation */

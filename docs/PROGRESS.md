@@ -7,9 +7,9 @@
 | --- | --- | --- | --- | --- |
 | - [x] | 1 | Project scaffold | Done | Git repo, folder structure, root files, and docs created |
 | - [x] | 2 | Docker and dev environment | Done | FastAPI, React, PostgreSQL, and Docker Compose verified |
-| - [ ] | 3 | Frontend design system | In progress | Tailwind v4 theme, UI components, gallery, and Vitest tests |
-| - [ ] | 4 | Landing page | Not started | |
-| - [ ] | 5 | Registration, login, roles | Not started | |
+| - [x] | 3 | Frontend design system | Done | Tailwind v4 theme, UI components, gallery, and Vitest tests |
+| - [x] | 4 | Landing page | Done | Responsive landing page, /status, and design system routes |
+| - [ ] | 5 | Registration, login, roles | In progress | Argon2id auth, HttpOnly JWT cookie, /register, /login, role guards |
 | - [ ] | 6 | Patient dashboard | Not started | |
 | - [ ] | 7 | Doctor dashboard | Not started | |
 | - [ ] | 8 | Patient profile and language selection | Not started | |

@@ -1,17 +1,32 @@
-from fastapi import Depends, FastAPI
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api.auth import router as auth_router
 from app.core.config import Settings, get_settings
+from app.core.security import validate_secret_key_at_startup
 from app.db.session import get_db
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Run startup checks including secret key validation."""
+    validate_secret_key_at_startup(get_settings())
+    yield
+
 
 app = FastAPI(
     title="SunoCare AI API",
     version="0.1.0",
     description="Multilingual healthcare communication and documentation assistant API.",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -21,6 +36,43 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    _request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    """Format validation errors into a consistent, friendly JSON shape."""
+    formatted_errors: list[dict[str, str]] = []
+    for err in exc.errors():
+        loc = [str(part) for part in err.get("loc", ()) if part != "body"]
+        field = ".".join(loc) if loc else "request"
+        msg = str(err.get("msg", "Invalid value"))
+        if msg.startswith("Value error, "):
+            msg = msg.removeprefix("Value error, ")
+        formatted_errors.append({"field": field, "message": msg})
+
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={
+            "detail": "Please check the highlighted fields.",
+            "errors": formatted_errors,
+        },
+    )
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
+    """Ensure HTTPException responses also support the consistent error shape."""
+    if isinstance(exc.detail, dict) and "detail" in exc.detail:
+        content = exc.detail
+    else:
+        content = {"detail": str(exc.detail), "errors": []}
+    return JSONResponse(status_code=exc.status_code, content=content)
+
+
+app.include_router(auth_router, prefix="/api")
 
 
 @app.get("/api/health")
