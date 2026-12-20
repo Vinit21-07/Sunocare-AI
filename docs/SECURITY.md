@@ -12,6 +12,7 @@ This document explains how authentication, session handling, and baseline securi
 - **Cookie Flags:** `HttpOnly=True`, `SameSite=Lax`, `Path=/`, and `Secure` controlled by `COOKIE_SECURE` (`false` in local HTTP dev, `true` in HTTPS production).
 - **CORS:** Configured with `allow_credentials=True` and explicit origins from `CORS_ORIGINS` (wildcard `*` is never allowed).
 - **Role-Based Access Control:** Backend routes use `get_current_user` and `require_role("patient" | "doctor")` dependencies, returning `401` for unauthenticated/inactive sessions and `403` for mismatched roles.
+- **Doctor Data-Minimisation Rules:** `GET /api/doctor/dashboard` returns only consultations where `doctor_id == current_user.id`, never returns `draft` consultations, and uses a dedicated response schema (`DoctorQueueItem`) that includes only `id`, `patient_name` (`users.full_name`), `status`, and `submitted_at`—never patient email, `password_hash`, or other account fields.
 
 ---
 

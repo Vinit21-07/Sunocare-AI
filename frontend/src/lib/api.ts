@@ -146,6 +146,32 @@ export interface PatientDashboardResponse {
   recent_consultations: RecentConsultation[];
 }
 
+export interface DoctorQueueItem {
+  id: string;
+  patient_name: string;
+  status: ConsultationStatus;
+  submitted_at: string | null;
+}
+
+export interface DoctorActivityPoint {
+  date: string;
+  submitted_count: number;
+}
+
+export interface DoctorDashboardResponse {
+  user: {
+    full_name: string;
+  };
+  counts: {
+    awaiting_review: number;
+    reviewed: number;
+    patients: number;
+  };
+  queue: DoctorQueueItem[];
+  recent_reviewed: DoctorQueueItem[];
+  activity: DoctorActivityPoint[];
+}
+
 export async function logoutAccount(): Promise<void> {
   await requestJson<{ detail: string }>("/api/auth/logout", {
     method: "POST",
@@ -154,6 +180,12 @@ export async function logoutAccount(): Promise<void> {
 
 export async function fetchPatientDashboard(): Promise<PatientDashboardResponse> {
   return requestJson<PatientDashboardResponse>("/api/patient/dashboard", {
+    method: "GET",
+  });
+}
+
+export async function fetchDoctorDashboard(): Promise<DoctorDashboardResponse> {
+  return requestJson<DoctorDashboardResponse>("/api/doctor/dashboard", {
     method: "GET",
   });
 }

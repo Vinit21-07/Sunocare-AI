@@ -5,12 +5,12 @@ import { Navbar } from "./components/layout";
 import { ToastProvider } from "./components/ui";
 import { AuthProvider } from "./features/auth/AuthContext";
 import { DesignSystemPage } from "./pages/DesignSystemPage";
+import { DoctorDashboardPage } from "./pages/DoctorDashboardPage";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PatientDashboardPage } from "./pages/PatientDashboardPage";
 import { RegisterPage } from "./pages/RegisterPage";
-import { RoleDashboardPlaceholderPage } from "./pages/RoleDashboardPlaceholderPage";
 import { SystemStatusPage } from "./pages/SystemStatusPage";
 
 const queryClient = new QueryClient();
@@ -41,12 +41,11 @@ export function App() {
                 }
               />
 
-              {/* TEMPORARY_PLACEHOLDER: Replaced by real DoctorDashboard (Step 7) */}
               <Route
                 path="/doctor"
                 element={
                   <ProtectedRoute requiredRole="doctor">
-                    <RoleDashboardPlaceholderPage />
+                    <DoctorDashboardPage />
                   </ProtectedRoute>
                 }
               />

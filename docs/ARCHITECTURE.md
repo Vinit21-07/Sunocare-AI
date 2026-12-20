@@ -8,11 +8,12 @@
 - **Backend (planned):** FastAPI (Python 3.12) with Pydantic schemas and typed service/provider layers
 - **Database (planned):** PostgreSQL with SQLAlchemy ORM and Alembic migrations
   - `users` table (implemented in Step 5): `id` (UUID), `email` (unique, lowercase), `password_hash` (Argon2id), `full_name`, `role` (`patient` | `doctor`), `is_active`, `terms_accepted_at`, `created_at`, `updated_at`
-  - `consultations` table (implemented in Step 6): `id` (UUID), `patient_id` (FK → `users.id`, indexed), `doctor_id` (nullable FK → `users.id`), `status` (`draft` | `submitted` | `reviewed`), `created_at`, `updated_at`
+  - `consultations` table (implemented in Step 6, extended in Step 7): `id` (UUID), `patient_id` (FK → `users.id`, indexed), `doctor_id` (nullable FK → `users.id`), `status` (`draft` | `submitted` | `reviewed`), `submitted_at` (nullable timestamptz), `created_at`, `updated_at`
 - **Implemented API endpoints:**
   - `GET /api/health` — system & database health check
   - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
   - `GET /api/patient/dashboard` (patient role required) — returns `{user: {full_name}, counts: {total, draft, submitted, reviewed}, recent_consultations: [...]}` scoped strictly to the signed-in patient
+  - `GET /api/doctor/dashboard` (doctor role required) — returns `{user: {full_name}, counts: {awaiting_review, reviewed, patients}, queue: [...], recent_reviewed: [...], activity: [...]}` scoped strictly to `doctor_id == current_user.id`, excluding `draft` consultations, and never exposing patient email or account fields
 - **Containerization (planned):** Docker Compose orchestrating frontend, backend, and PostgreSQL services
 
 ## 2. AI Provider Interfaces (Planned)

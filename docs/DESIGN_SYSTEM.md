@@ -85,7 +85,7 @@ All tokens are defined in [frontend/src/styles/index.css](../frontend/src/styles
 - **`Navbar`**: Responsive top bar with `"SunoCare AI"` brand mark, navigation links, actions slot, and working mobile menu toggle.
 - **`AppShell`**: Authenticated workspace shell used by both patient and doctor areas. Provides a fixed left sidebar on desktop (logo, role-driven navigation list with `aria-current="page"`, user card with `Avatar`, name, role, and `Sign out`), a top bar showing the page title, and a focus-managed collapsible mobile drawer (`Escape` closes and returns focus to the toggle button). Includes a skip-to-content link.
 
-> **Charts:** Charts are intentionally omitted until real multi-consultation data exists to visualize.
+> **Charts (Recharts):** Data visualizations use Recharts themed with design tokens (`brand-600` `#2563eb` bars, `ink-500` `#64748b` axis ticks, `ink-200` `#e2e8f0` gridlines, `brand-50` `#eff6ff` hover cursor). Every chart includes an `aria-label` summary region and a visually hidden (`sr-only`) accessible data table, and falls back to `EmptyState` when all values are zero.
 
 ---
 

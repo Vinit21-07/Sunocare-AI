@@ -95,6 +95,28 @@ To test the `/patient` dashboard counts and recent consultations list with real 
    ```
    Removes the test `draft` row(s) for that patient so the dashboard returns to zero.
 
+## Manual Testing: Doctor Dashboard (Windows PowerShell)
+
+To test the `/doctor` dashboard review queue, activity chart, and draft-exclusion rules (replace `patient@example.com` and `doctor@example.com` with registered emails):
+
+1. **Insert one `submitted` consultation for a patient and doctor with `submitted_at = now()`:**
+   ```powershell
+   docker compose exec -T db psql -U sunocare -d sunocare -c "INSERT INTO consultations (id, patient_id, doctor_id, status, submitted_at) SELECT gen_random_uuid(), p.id, d.id, 'submitted', now() FROM users p, users d WHERE p.email = 'patient@example.com' AND d.email = 'doctor@example.com';"
+   ```
+   Inserts a `submitted` consultation so it appears in the doctor's review queue and increments today's activity bar.
+
+2. **Insert one `draft` consultation for the same patient and doctor:**
+   ```powershell
+   docker compose exec -T db psql -U sunocare -d sunocare -c "INSERT INTO consultations (id, patient_id, doctor_id, status) SELECT gen_random_uuid(), p.id, d.id, 'draft' FROM users p, users d WHERE p.email = 'patient@example.com' AND d.email = 'doctor@example.com';"
+   ```
+   Inserts a `draft` consultation to verify that drafts are never shown on the doctor dashboard.
+
+3. **Delete all consultations:**
+   ```powershell
+   docker compose exec -T db psql -U sunocare -d sunocare -c "DELETE FROM consultations;"
+   ```
+   Clears all test consultations so the dashboard returns to zero.
+
 ## Troubleshooting
 
 - **Port already in use (`5173`, `8000`, `5433`, or `80`):** Another app or container is using that port; stop the conflicting app or check what is listening in PowerShell with `Get-NetTCPConnection -LocalPort 8000`.
