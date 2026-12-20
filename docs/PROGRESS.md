@@ -1,0 +1,27 @@
+# SunoCare AI — Development Progress
+
+> This file must be updated at the end of every future task.
+> Allowed statuses: `Not started` | `In progress` | `Done` | `Blocked`
+
+| Done | Step | Task | Status | Notes |
+| --- | --- | --- | --- | --- |
+| - [ ] | 1 | Project scaffold | In progress | Git repo, folder structure, root files, and docs being created |
+| - [ ] | 2 | Docker and dev environment | Not started | |
+| - [ ] | 3 | Frontend design system | Not started | |
+| - [ ] | 4 | Landing page | Not started | |
+| - [ ] | 5 | Registration, login, roles | Not started | |
+| - [ ] | 6 | Patient dashboard | Not started | |
+| - [ ] | 7 | Doctor dashboard | Not started | |
+| - [ ] | 8 | Patient profile and language selection | Not started | |
+| - [ ] | 9 | Voice recording and audio handling | Not started | |
+| - [ ] | 10 | Speech-to-text | Not started | |
+| - [ ] | 11 | Marathi-English translation | Not started | |
+| - [ ] | 12 | Text-to-speech | Not started | |
+| - [ ] | 13 | AI symptom intake workflow | Not started | |
+| - [ ] | 14 | Structured patient reports | Not started | |
+| - [ ] | 15 | Patient confirmation | Not started | |
+| - [ ] | 16 | Doctor dashboard connected to backend data | Not started | |
+| - [ ] | 17 | Consultation history | Not started | |
+| - [ ] | 18 | Validation, error handling, security | Not started | |
+| - [ ] | 19 | Test all workflows | Not started | |
+| - [ ] | 20 | Full Docker Compose verification | Not started | |

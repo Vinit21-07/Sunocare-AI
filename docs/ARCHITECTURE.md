@@ -1,0 +1,35 @@
+# SunoCare AI — Planned Architecture
+
+> **Status:** Everything described in this document is **planned** and not yet implemented.
+
+## 1. Tech Stack (Planned)
+
+- **Frontend (planned):** React + TypeScript + Vite + Tailwind CSS
+- **Backend (planned):** FastAPI (Python 3.12) with Pydantic schemas and typed service/provider layers
+- **Database (planned):** PostgreSQL with SQLAlchemy ORM and Alembic migrations
+- **Containerization (planned):** Docker Compose orchestrating frontend, backend, and PostgreSQL services
+
+## 2. AI Provider Interfaces (Planned)
+
+All AI capabilities sit behind backend provider interfaces in `backend/app/providers/` so implementations can be swapped independently:
+
+- **`stt`** (Speech-to-Text) — planned
+- **`translate`** (Translation) — planned
+- **`tts`** (Text-to-Speech) — planned
+- **`llm`** (Structured symptom extraction) — planned
+
+The **Sarvam AI** adapter is planned as the first concrete provider implementation, alongside a `"none"` fallback mode that surfaces an explicit **"AI not configured"** state without faking responses.
+
+## 3. Consultation Data Flow (Planned)
+
+```text
+Patient records audio (browser)
+  -> Backend stores/processes audio and transcribes via `stt` provider
+  -> Backend translates transcript via `translate` provider (labelled AI-generated)
+  -> Backend extracts structured facts via `llm` provider, attaching a supporting transcript quote to each fact (unmentioned fields stored as "not stated")
+  -> Patient reviews original statement, AI translation, and structured facts, then confirms
+  -> Doctor reviews, edits/corrects any details, and writes a reply
+  -> Backend translates doctor reply and synthesizes speech via `tts` provider for the patient
+```
+
+Every stage preserves the original patient statement and marks AI-generated outputs clearly so both patients and doctors can verify accuracy.
