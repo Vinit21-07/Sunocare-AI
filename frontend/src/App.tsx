@@ -10,6 +10,7 @@ import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PatientDashboardPage } from "./pages/PatientDashboardPage";
+import { PatientProfilePage } from "./pages/PatientProfilePage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { SystemStatusPage } from "./pages/SystemStatusPage";
 
@@ -37,6 +38,15 @@ export function App() {
                 element={
                   <ProtectedRoute requiredRole="patient">
                     <PatientDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/patient/profile"
+                element={
+                  <ProtectedRoute requiredRole="patient">
+                    <PatientProfilePage />
                   </ProtectedRoute>
                 }
               />

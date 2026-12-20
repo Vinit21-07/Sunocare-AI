@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   CheckCircle2,
   ClipboardList,
@@ -14,11 +14,13 @@ import {
   Alert,
   Badge,
   type BadgeVariant,
+  Button,
   Card,
   CardBody,
   CardHeader,
   EmptyState,
   ErrorState,
+  LanguageChip,
   Skeleton,
   StatCard,
 } from "../components/ui";
@@ -61,6 +63,12 @@ const howItWorksSteps = [
   },
 ];
 
+const languageLabels: Record<string, { native: string; english: string }> = {
+  "mr-IN": { native: "मराठी", english: "Marathi" },
+  "hi-IN": { native: "हिन्दी", english: "Hindi" },
+  "en-IN": { native: "English", english: "English" },
+};
+
 function formatDate(isoString: string): string {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return isoString;
@@ -89,6 +97,9 @@ export function PatientDashboardPage() {
 
   const fullName = data?.user.full_name ?? user?.full_name ?? "Patient";
   const firstName = fullName.trim().split(/\s+/)[0] || "there";
+  const chosenLang = data?.preferred_language
+    ? languageLabels[data.preferred_language]
+    : undefined;
 
   return (
     <AppShell
@@ -99,12 +110,36 @@ export function PatientDashboardPage() {
       onSignOut={handleSignOut}
     >
       <div className="space-y-6">
-        <div>
-          <h1 className="text-h1 font-bold text-ink-900">Hello, {firstName}</h1>
-          <p className="mt-1 text-body text-ink-600">
-            Track your consultations and see when your doctor has reviewed them.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-h1 font-bold text-ink-900">Hello, {firstName}</h1>
+            <p className="mt-1 text-body text-ink-600">
+              Track your consultations and see when your doctor has reviewed them.
+            </p>
+          </div>
+          {chosenLang && (
+            <LanguageChip
+              nativeName={chosenLang.native}
+              englishName={chosenLang.english}
+            />
+          )}
         </div>
+
+        {!isLoading && !isError && data && !data.profile_complete && (
+          <Alert variant="warning" title="Complete your profile: choose your preferred language">
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Select your preferred consultation language so SunoCare AI knows how to transcribe
+                and translate for you.
+              </span>
+              <Link to="/patient/profile">
+                <Button variant="secondary" size="sm">
+                  Go to profile
+                </Button>
+              </Link>
+            </div>
+          </Alert>
+        )}
 
         <Alert variant="info" title="Safety reminder">
           SunoCare AI helps you communicate with your doctor. It does not diagnose or give medical

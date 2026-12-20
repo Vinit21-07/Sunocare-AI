@@ -50,6 +50,8 @@ describe("PatientDashboardPage", () => {
   it("renders the three counts from the API response", async () => {
     vi.spyOn(api, "fetchPatientDashboard").mockResolvedValue({
       user: { full_name: "Aarav Kulkarni" },
+      profile_complete: true,
+      preferred_language: "mr-IN",
       counts: { total: 5, draft: 1, submitted: 2, reviewed: 2 },
       recent_consultations: [
         {
@@ -70,9 +72,11 @@ describe("PatientDashboardPage", () => {
     expect(screen.getByText(/#aaaaaaaa/i)).toBeInTheDocument();
   });
 
-  it("shows the empty state when there are no consultations", async () => {
+  it("shows the empty state and profile alert when profile is incomplete", async () => {
     vi.spyOn(api, "fetchPatientDashboard").mockResolvedValue({
       user: { full_name: "Aarav Kulkarni" },
+      profile_complete: false,
+      preferred_language: null,
       counts: { total: 0, draft: 0, submitted: 0, reviewed: 0 },
       recent_consultations: [],
     });
@@ -82,6 +86,28 @@ describe("PatientDashboardPage", () => {
     expect(
       await screen.findByText(/voice consultations are not available in this prototype build yet/i)
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/complete your profile: choose your preferred language/i)
+    ).toBeInTheDocument();
+  });
+
+  it("hides the profile alert when profile_complete is true", async () => {
+    vi.spyOn(api, "fetchPatientDashboard").mockResolvedValue({
+      user: { full_name: "Aarav Kulkarni" },
+      profile_complete: true,
+      preferred_language: "mr-IN",
+      counts: { total: 0, draft: 0, submitted: 0, reviewed: 0 },
+      recent_consultations: [],
+    });
+
+    renderDashboard();
+
+    expect(
+      await screen.findByRole("heading", { name: "No consultations yet" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/complete your profile: choose your preferred language/i)
+    ).not.toBeInTheDocument();
   });
 
   it("shows the error state and retries on button click", async () => {
@@ -90,6 +116,8 @@ describe("PatientDashboardPage", () => {
       .mockRejectedValueOnce(new Error("Network error"))
       .mockResolvedValueOnce({
         user: { full_name: "Aarav Kulkarni" },
+        profile_complete: true,
+        preferred_language: "mr-IN",
         counts: { total: 0, draft: 0, submitted: 0, reviewed: 0 },
         recent_consultations: [],
       });

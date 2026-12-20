@@ -14,6 +14,8 @@
 
 Per [docs/PROJECT_RULES.md](PROJECT_RULES.md), SunoCare AI never claims support for any language, dialect, or sign language until it has been implemented and tested.
 
+**Single source of truth:** [backend/app/core/languages.py](../backend/app/core/languages.py) defines all 23 language entries (English + all 22 scheduled Indian languages), their BCP-47 codes, native names, scripts, and rollout status (`in_development` for Marathi `mr-IN`, Hindi `hi-IN`, and English `en-IN`; `planned` for all others).
+
 | language | speech-to-text | translation | text-to-speech | tested (yes/no) |
 | --- | --- | --- | --- | --- |
 | Marathi | not yet evaluated | not yet evaluated | not yet evaluated | no |

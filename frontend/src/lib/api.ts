@@ -137,6 +137,8 @@ export interface PatientDashboardResponse {
   user: {
     full_name: string;
   };
+  profile_complete: boolean;
+  preferred_language: string | null;
   counts: {
     total: number;
     draft: number;
@@ -144,6 +146,31 @@ export interface PatientDashboardResponse {
     reviewed: number;
   };
   recent_consultations: RecentConsultation[];
+}
+
+export type LanguageStatus = "in_development" | "tested" | "planned";
+
+export interface LanguageItem {
+  code: string;
+  english_name: string;
+  native_name: string;
+  script: string;
+  status: LanguageStatus;
+  selectable: boolean;
+}
+
+export interface PatientProfile {
+  full_name: string;
+  email: string;
+  preferred_language: string | null;
+  date_of_birth: string | null;
+  profile_complete: boolean;
+}
+
+export interface PatientProfileUpdatePayload {
+  full_name: string;
+  preferred_language: string;
+  date_of_birth: string | null;
 }
 
 export interface DoctorQueueItem {
@@ -187,5 +214,26 @@ export async function fetchPatientDashboard(): Promise<PatientDashboardResponse>
 export async function fetchDoctorDashboard(): Promise<DoctorDashboardResponse> {
   return requestJson<DoctorDashboardResponse>("/api/doctor/dashboard", {
     method: "GET",
+  });
+}
+
+export async function fetchLanguages(): Promise<LanguageItem[]> {
+  return requestJson<LanguageItem[]>("/api/languages", {
+    method: "GET",
+  });
+}
+
+export async function fetchPatientProfile(): Promise<PatientProfile> {
+  return requestJson<PatientProfile>("/api/patient/profile", {
+    method: "GET",
+  });
+}
+
+export async function updatePatientProfile(
+  payload: PatientProfileUpdatePayload
+): Promise<PatientProfile> {
+  return requestJson<PatientProfile>("/api/patient/profile", {
+    method: "PUT",
+    body: JSON.stringify(payload),
   });
 }
