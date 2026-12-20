@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.auth import router as auth_router
+from app.api.patient import router as patient_router
 from app.core.config import Settings, get_settings
 from app.core.security import validate_secret_key_at_startup
 from app.db.session import get_db
@@ -73,6 +74,7 @@ async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONR
 
 
 app.include_router(auth_router, prefix="/api")
+app.include_router(patient_router, prefix="/api")
 
 
 @app.get("/api/health")

@@ -125,8 +125,35 @@ export async function loginAccount(payload: LoginPayload): Promise<AuthUser> {
   });
 }
 
+export type ConsultationStatus = "draft" | "submitted" | "reviewed";
+
+export interface RecentConsultation {
+  id: string;
+  status: ConsultationStatus;
+  created_at: string;
+}
+
+export interface PatientDashboardResponse {
+  user: {
+    full_name: string;
+  };
+  counts: {
+    total: number;
+    draft: number;
+    submitted: number;
+    reviewed: number;
+  };
+  recent_consultations: RecentConsultation[];
+}
+
 export async function logoutAccount(): Promise<void> {
   await requestJson<{ detail: string }>("/api/auth/logout", {
     method: "POST",
+  });
+}
+
+export async function fetchPatientDashboard(): Promise<PatientDashboardResponse> {
+  return requestJson<PatientDashboardResponse>("/api/patient/dashboard", {
+    method: "GET",
   });
 }

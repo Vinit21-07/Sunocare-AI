@@ -61,7 +61,7 @@ def db_session(test_engine) -> Generator[Session, None, None]:
     finally:
         session.close()
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE TABLE users RESTART IDENTITY CASCADE"))
+            conn.execute(text("TRUNCATE TABLE consultations, users RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture()

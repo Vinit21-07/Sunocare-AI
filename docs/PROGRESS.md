@@ -9,8 +9,8 @@
 | - [x] | 2 | Docker and dev environment | Done | FastAPI, React, PostgreSQL, and Docker Compose verified |
 | - [x] | 3 | Frontend design system | Done | Tailwind v4 theme, UI components, gallery, and Vitest tests |
 | - [x] | 4 | Landing page | Done | Responsive landing page, /status, and design system routes |
-| - [ ] | 5 | Registration, login, roles | In progress | Argon2id auth, HttpOnly JWT cookie, /register, /login, role guards |
-| - [ ] | 6 | Patient dashboard | Not started | |
+| - [x] | 5 | Registration, login, roles | Done | Argon2id auth, HttpOnly JWT cookie, /register, /login, role guards |
+| - [ ] | 6 | Patient dashboard | In progress | Consultations table, /api/patient/dashboard, AppShell, /patient |
 | - [ ] | 7 | Doctor dashboard | Not started | |
 | - [ ] | 8 | Patient profile and language selection | Not started | |
 | - [ ] | 9 | Voice recording and audio handling | Not started | |

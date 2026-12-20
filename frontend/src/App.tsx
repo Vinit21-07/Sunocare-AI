@@ -8,6 +8,7 @@ import { DesignSystemPage } from "./pages/DesignSystemPage";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { PatientDashboardPage } from "./pages/PatientDashboardPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { RoleDashboardPlaceholderPage } from "./pages/RoleDashboardPlaceholderPage";
 import { SystemStatusPage } from "./pages/SystemStatusPage";
@@ -31,12 +32,11 @@ export function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
 
-              {/* TEMPORARY_PLACEHOLDER: Replaced by real PatientDashboard (Step 6) */}
               <Route
                 path="/patient"
                 element={
                   <ProtectedRoute requiredRole="patient">
-                    <RoleDashboardPlaceholderPage />
+                    <PatientDashboardPage />
                   </ProtectedRoute>
                 }
               />

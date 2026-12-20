@@ -79,6 +79,22 @@ Before setting up and running the project on Windows, install:
    ```
    Builds the optimized production nginx frontend (port `80`) and non-reloading backend (port `8000`) in the background without exposing the database port.
 
+## Manual Testing: Patient Dashboard (Windows PowerShell)
+
+To test the `/patient` dashboard counts and recent consultations list with real database rows (replace `patient@example.com` with your registered patient email):
+
+1. **Insert one draft consultation for a patient:**
+   ```powershell
+   docker compose exec -T db psql -U sunocare -d sunocare -c "INSERT INTO consultations (id, patient_id, status) SELECT gen_random_uuid(), id, 'draft' FROM users WHERE email = 'patient@example.com';"
+   ```
+   Inserts a single `draft` row into `consultations` linked to that patient's user ID.
+
+2. **Delete that patient's draft consultation(s):**
+   ```powershell
+   docker compose exec -T db psql -U sunocare -d sunocare -c "DELETE FROM consultations WHERE patient_id = (SELECT id FROM users WHERE email = 'patient@example.com') AND status = 'draft';"
+   ```
+   Removes the test `draft` row(s) for that patient so the dashboard returns to zero.
+
 ## Troubleshooting
 
 - **Port already in use (`5173`, `8000`, `5433`, or `80`):** Another app or container is using that port; stop the conflicting app or check what is listening in PowerShell with `Get-NetTCPConnection -LocalPort 8000`.

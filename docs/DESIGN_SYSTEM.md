@@ -83,6 +83,9 @@ All tokens are defined in [frontend/src/styles/index.css](../frontend/src/styles
 - **`PageContainer`**: Responsive max-width and horizontal/vertical page padding.
 - **`Section`**: Section header with optional title, description, and action slot.
 - **`Navbar`**: Responsive top bar with `"SunoCare AI"` brand mark, navigation links, actions slot, and working mobile menu toggle.
+- **`AppShell`**: Authenticated workspace shell used by both patient and doctor areas. Provides a fixed left sidebar on desktop (logo, role-driven navigation list with `aria-current="page"`, user card with `Avatar`, name, role, and `Sign out`), a top bar showing the page title, and a focus-managed collapsible mobile drawer (`Escape` closes and returns focus to the toggle button). Includes a skip-to-content link.
+
+> **Charts:** Charts are intentionally omitted until real multi-consultation data exists to visualize.
 
 ---
 
