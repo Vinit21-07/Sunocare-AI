@@ -6,8 +6,8 @@ SunoCare AI is an inclusive multilingual healthcare communication and documentat
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Project scaffold & documentation | Not started | Initial repository structure and rulebook being created in Step 1 |
-| Docker & dev environment | Not started | — |
+| Project scaffold & documentation | Done | Initial repository structure, rulebook, and docs created |
+| Docker & dev environment | In progress | FastAPI, React, PostgreSQL, and Docker Compose setup |
 | Frontend design system & UI | Not started | — |
 | Authentication & roles | Not started | — |
 | Voice recording & audio pipeline | Not started | — |
@@ -27,9 +27,65 @@ Before setting up and running the project on Windows, install:
 - **Python 3.12** (for the FastAPI backend)
 - **Docker Desktop** (for running PostgreSQL, backend, and frontend containers)
 
-## How to Run
+## How to Run (Windows PowerShell)
 
-Added in the Docker setup task.
+1. **Create your local environment file:**
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   Copies the template environment variables into a local `.env` file that Docker Compose reads automatically.
+
+2. **Start Docker Desktop:**
+   Open **Docker Desktop** from the Windows Start menu and wait until the bottom-left status says **Engine running**.
+
+3. **Build and start all services (development mode):**
+   ```powershell
+   docker compose up --build
+   ```
+   Builds the backend and frontend images, starts PostgreSQL, runs Alembic migrations, and launches the dev servers with hot reload.
+
+4. **Open the application URLs in your browser:**
+   - Frontend (System Status): `http://localhost:5173`
+   - Backend health check: `http://localhost:8000/api/health`
+   - Backend API docs (Swagger): `http://localhost:8000/docs`
+
+5. **View live container logs (in a separate PowerShell window):**
+   ```powershell
+   docker compose logs -f
+   ```
+   Streams combined logs from the database, backend, and frontend containers so you can watch requests and errors in real time.
+
+6. **Run backend tests:**
+   ```powershell
+   docker compose exec backend pytest
+   ```
+   Runs the automated `pytest` suite inside the running backend container.
+
+7. **Stop the containers:**
+   ```powershell
+   docker compose down
+   ```
+   Stops and removes the running containers while keeping your PostgreSQL database data intact.
+
+8. **Reset the database (WARNING: DELETES ALL DATA):**
+   ```powershell
+   docker compose down -v
+   ```
+   Stops the containers and **permanently deletes** the `sunocare_pgdata` volume and all stored database data.
+
+9. **Run in production mode:**
+   ```powershell
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+   ```
+   Builds the optimized production nginx frontend (port `80`) and non-reloading backend (port `8000`) in the background without exposing the database port.
+
+## Troubleshooting
+
+- **Port already in use (`5173`, `8000`, `5433`, or `80`):** Another app or container is using that port; stop the conflicting app or check what is listening in PowerShell with `Get-NetTCPConnection -LocalPort 8000`.
+- **Docker engine not running:** Open Docker Desktop and wait for the engine to finish starting before running `docker compose` commands.
+- **WSL 2 not installed or outdated:** Docker Desktop on Windows requires WSL 2; run `wsl --update` in an Administrator PowerShell window and restart your PC if prompted.
+- **Database container (`db`) is unhealthy:** Check database logs with `docker compose logs db`, verify `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env`, or reset a corrupted local volume with `docker compose down -v`.
+- **Frontend shows "Backend unreachable":** Confirm the backend container is healthy (`docker compose ps`), check `docker compose logs backend`, and verify `VITE_API_BASE_URL=http://localhost:8000` and `CORS_ORIGINS=http://localhost:5173` in `.env`.
 
 ## Documentation
 

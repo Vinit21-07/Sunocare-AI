@@ -5,8 +5,8 @@
 
 | Done | Step | Task | Status | Notes |
 | --- | --- | --- | --- | --- |
-| - [ ] | 1 | Project scaffold | In progress | Git repo, folder structure, root files, and docs being created |
-| - [ ] | 2 | Docker and dev environment | Not started | |
+| - [x] | 1 | Project scaffold | Done | Git repo, folder structure, root files, and docs created |
+| - [ ] | 2 | Docker and dev environment | In progress | FastAPI, React, PostgreSQL, and Docker Compose setup |
 | - [ ] | 3 | Frontend design system | Not started | |
 | - [ ] | 4 | Landing page | Not started | |
 | - [ ] | 5 | Registration, login, roles | Not started | |
