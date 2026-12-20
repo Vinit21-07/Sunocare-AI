@@ -173,6 +173,21 @@ export interface PatientProfileUpdatePayload {
   date_of_birth: string | null;
 }
 
+export interface AudioCheckResponse {
+  duration_seconds: number;
+  original_format: string;
+  original_size_bytes: number;
+  normalized: {
+    format: string;
+    sample_rate: number;
+    channels: number;
+    size_bytes: number;
+  };
+  too_quiet: boolean;
+  mean_volume_db: number;
+  max_volume_db: number;
+}
+
 export interface DoctorQueueItem {
   id: string;
   patient_name: string;
@@ -236,4 +251,31 @@ export async function updatePatientProfile(
     method: "PUT",
     body: JSON.stringify(payload),
   });
+}
+
+export async function checkAudio(blob: Blob, filename = "recording.webm"): Promise<AudioCheckResponse> {
+  const formData = new FormData();
+  formData.append("audio", blob, filename);
+
+  const response = await fetch(`${API_BASE_URL}/api/audio/check`, {
+    method: "POST",
+    credentials: "include",
+    body: formData,
+  });
+
+  if (!response.ok) {
+    let body: ErrorBody = {};
+    try {
+      body = (await response.json()) as ErrorBody;
+    } catch {
+      body = {};
+    }
+    throw new ApiError(
+      response.status,
+      body.detail || `Audio check failed with status ${response.status}`,
+      body.errors ?? []
+    );
+  }
+
+  return (await response.json()) as AudioCheckResponse;
 }

@@ -33,6 +33,9 @@ class Settings(BaseSettings):
 
     VITE_API_BASE_URL: str = "http://localhost:8000"
 
+    AUDIO_MAX_SECONDS: int = 120
+    AUDIO_MAX_BYTES: int = 10485760
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Parse comma-separated CORS origins into a clean list (never '*')."""

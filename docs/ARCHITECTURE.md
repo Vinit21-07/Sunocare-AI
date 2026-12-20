@@ -17,6 +17,7 @@
   - `GET /api/patient/profile`, `PUT /api/patient/profile` (patient role required) — read/update current patient's name, preferred language, and optional date of birth
   - `GET /api/patient/dashboard` (patient role required) — returns `{user: {full_name}, profile_complete, preferred_language, counts: {total, draft, submitted, reviewed}, recent_consultations: [...]}` scoped strictly to the signed-in patient
   - `GET /api/doctor/dashboard` (doctor role required) — returns `{user: {full_name}, counts: {awaiting_review, reviewed, patients}, queue: [...], recent_reviewed: [...], activity: [...]}` scoped strictly to `doctor_id == current_user.id`, excluding `draft` consultations, and never exposing patient email or account fields
+  - `POST /api/audio/check` (patient role required) — streams multipart audio upload into a temporary file, probes with `ffprobe`, normalises to 16 kHz mono 16-bit PCM WAV with `ffmpeg` + `volumedetect`, returns metadata (`duration_seconds`, `too_quiet`, `mean_volume_db`, etc.), and **always deletes temporary files without persisting audio**
 - **Containerization (planned):** Docker Compose orchestrating frontend, backend, and PostgreSQL services
 
 ## 2. AI Provider Interfaces (Planned)

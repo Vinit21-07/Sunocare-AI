@@ -124,6 +124,7 @@ To test the `/doctor` dashboard review queue, activity chart, and draft-exclusio
 - **WSL 2 not installed or outdated:** Docker Desktop on Windows requires WSL 2; run `wsl --update` in an Administrator PowerShell window and restart your PC if prompted.
 - **Database container (`db`) is unhealthy:** Check database logs with `docker compose logs db`, verify `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env`, or reset a corrupted local volume with `docker compose down -v`.
 - **Frontend shows "Backend unreachable":** Confirm the backend container is healthy (`docker compose ps`), check `docker compose logs backend`, and verify `VITE_API_BASE_URL=http://localhost:8000` and `CORS_ORIGINS=http://localhost:5173` in `.env`.
+- **Microphone permission denied or no microphone found on `/patient/microphone-test`:** In Chrome or Edge on Windows, click the lock or microphone icon in the address bar, set **Microphone** to **Allow**, and reload. Ensure you are using `http://localhost:5173` (a secure context) and that no other app is exclusively locking your microphone.
 
 ## Documentation
 

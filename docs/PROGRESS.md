@@ -12,8 +12,8 @@
 | - [x] | 5 | Registration, login, roles | Done | Argon2id auth, HttpOnly JWT cookie, /register, /login, role guards |
 | - [x] | 6 | Patient dashboard | Done | Consultations table, /api/patient/dashboard, AppShell, /patient |
 | - [x] | 7 | Doctor dashboard | Done | submitted_at migration, /api/doctor/dashboard, Recharts activity, /doctor |
-| - [ ] | 8 | Patient profile and language selection | In progress | languages.py, patient_profiles, /api/patient/profile, /patient/profile |
-| - [ ] | 9 | Voice recording and audio handling | Not started | |
+| - [x] | 8 | Patient profile and language selection | Done | languages.py, patient_profiles, /api/patient/profile, /patient/profile |
+| - [ ] | 9 | Voice recording and audio handling | In progress | ffmpeg audio_service, /api/audio/check, VoiceRecorder, /patient/microphone-test |
 | - [ ] | 10 | Speech-to-text | Not started | |
 | - [ ] | 11 | Marathi-English translation | Not started | |
 | - [ ] | 12 | Text-to-speech | Not started | |

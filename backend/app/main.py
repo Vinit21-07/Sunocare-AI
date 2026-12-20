@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api.audio import router as audio_router
 from app.api.auth import router as auth_router
 from app.api.doctor import router as doctor_router
 from app.api.languages import router as languages_router
@@ -76,6 +77,7 @@ async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONR
 
 
 app.include_router(auth_router, prefix="/api")
+app.include_router(audio_router, prefix="/api")
 app.include_router(languages_router, prefix="/api")
 app.include_router(patient_router, prefix="/api")
 app.include_router(doctor_router, prefix="/api")

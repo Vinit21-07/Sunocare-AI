@@ -8,6 +8,7 @@ import { DesignSystemPage } from "./pages/DesignSystemPage";
 import { DoctorDashboardPage } from "./pages/DoctorDashboardPage";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MicrophoneTestPage } from "./pages/MicrophoneTestPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PatientDashboardPage } from "./pages/PatientDashboardPage";
 import { PatientProfilePage } from "./pages/PatientProfilePage";
@@ -47,6 +48,15 @@ export function App() {
                 element={
                   <ProtectedRoute requiredRole="patient">
                     <PatientProfilePage />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/patient/microphone-test"
+                element={
+                  <ProtectedRoute requiredRole="patient">
+                    <MicrophoneTestPage />
                   </ProtectedRoute>
                 }
               />
