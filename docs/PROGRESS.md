@@ -6,8 +6,8 @@
 | Done | Step | Task | Status | Notes |
 | --- | --- | --- | --- | --- |
 | - [x] | 1 | Project scaffold | Done | Git repo, folder structure, root files, and docs created |
-| - [ ] | 2 | Docker and dev environment | In progress | FastAPI, React, PostgreSQL, and Docker Compose setup |
-| - [ ] | 3 | Frontend design system | Not started | |
+| - [x] | 2 | Docker and dev environment | Done | FastAPI, React, PostgreSQL, and Docker Compose verified |
+| - [ ] | 3 | Frontend design system | In progress | Tailwind v4 theme, UI components, gallery, and Vitest tests |
 | - [ ] | 4 | Landing page | Not started | |
 | - [ ] | 5 | Registration, login, roles | Not started | |
 | - [ ] | 6 | Patient dashboard | Not started | |
