@@ -82,7 +82,7 @@ def set_auth_cookie(
         "value": token,
         "httponly": True,
         "samesite": "lax",
-        "secure": settings.COOKIE_SECURE,
+        "secure": settings.cookie_secure,
         "path": "/",
     }
     if remember:

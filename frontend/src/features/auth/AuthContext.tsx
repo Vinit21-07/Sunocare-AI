@@ -32,7 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryKey: AUTH_QUERY_KEY,
     queryFn: fetchCurrentUser,
     retry: false,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
   });
 
   const login = useCallback(

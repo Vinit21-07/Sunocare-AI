@@ -21,6 +21,7 @@ export function RoleChooserPage() {
   const [greetingIndex, setGreetingIndex] = useState(0);
   const [confirmDoctorSignOut, setConfirmDoctorSignOut] = useState(false);
   const [isStartingPatient, setIsStartingPatient] = useState(false);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
   const [textSize, setTextSize] = useState<"base" | "lg" | "xl">(() => {
     if (typeof window === "undefined") return "base";
     const saved = window.localStorage.getItem("sunocare_text_size");
@@ -62,13 +63,16 @@ export function RoleChooserPage() {
 
   const enterPatientFlow = async () => {
     setIsStartingPatient(true);
+    setChoiceError(null);
     try {
-      setSavedRole("patient");
-      if (!user || user.role !== "patient") {
+      if (!(user?.role === "patient" && user.is_guest)) {
         await startGuestSession();
         await refreshUser();
       }
+      setSavedRole("patient");
       navigate("/patient", { replace: true });
+    } catch {
+      setChoiceError("We could not start a patient session. Please try again.");
     } finally {
       setIsStartingPatient(false);
     }
@@ -84,8 +88,12 @@ export function RoleChooserPage() {
 
   const handleConfirmSwitchToPatient = async () => {
     setConfirmDoctorSignOut(false);
-    await logout();
-    await enterPatientFlow();
+    try {
+      await logout();
+      await enterPatientFlow();
+    } catch {
+      setChoiceError("We could not sign out the doctor session. Please try again.");
+    }
   };
 
   const handleChooseDoctor = () => {
@@ -107,7 +115,7 @@ export function RoleChooserPage() {
       <div
         aria-hidden="true"
         className="pointer-events-none hidden lg:block fixed inset-0 opacity-[0.07] bg-cover bg-center"
-        style={{ backgroundImage: "url('/images/auth-hero.jpg')" }}
+        style={{ backgroundImage: "url('/images/auth-hero.svg')" }}
       />
 
       {/* Top utility strip */}
@@ -144,8 +152,9 @@ export function RoleChooserPage() {
             </div>
 
             <p
+              key={greetingIndex}
               aria-live="polite"
-              className="text-h3 font-semibold text-brand-700 transition-opacity duration-300"
+              className="role-chooser-greeting greeting-fade text-h3 font-semibold text-brand-700"
             >
               {GREETINGS[greetingIndex]}
             </p>
@@ -161,9 +170,9 @@ export function RoleChooserPage() {
           <div className="grid gap-5 sm:grid-cols-2">
             <button
               type="button"
-              disabled={isStartingPatient}
+              disabled={isLoading || isStartingPatient}
               onClick={handleChoosePatient}
-              className="group relative flex flex-col items-start justify-between rounded-3xl border-2 border-brand-200 bg-white/95 p-7 text-left shadow-md transition-all duration-200 hover:-translate-y-1.5 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer min-h-[200px]"
+              className="role-chooser-card group relative flex flex-col items-start justify-between rounded-3xl border-2 border-brand-200 bg-white/95 p-7 text-left shadow-md transition-all duration-200 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer min-h-[200px] disabled:cursor-wait disabled:opacity-70"
             >
               <div className="space-y-3">
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
@@ -175,15 +184,16 @@ export function RoleChooserPage() {
                 </p>
               </div>
               <span className="mt-5 inline-flex items-center gap-1.5 text-small font-semibold text-brand-700 group-hover:translate-x-1 transition-transform">
-                {isStartingPatient ? "Starting..." : "Continue as patient"}
+                {isStartingPatient ? "Starting patient session…" : "Continue as patient"}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </span>
             </button>
 
             <button
               type="button"
+              disabled={isLoading || isStartingPatient}
               onClick={handleChooseDoctor}
-              className="group relative flex flex-col items-start justify-between rounded-3xl border-2 border-ink-200 bg-white/95 p-7 text-left shadow-md transition-all duration-200 hover:-translate-y-1.5 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer min-h-[200px]"
+              className="role-chooser-card group relative flex flex-col items-start justify-between rounded-3xl border-2 border-ink-200 bg-white/95 p-7 text-left shadow-md transition-all duration-200 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer min-h-[200px] disabled:cursor-wait disabled:opacity-70"
             >
               <div className="space-y-3">
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-50 text-accent-600">
@@ -200,6 +210,8 @@ export function RoleChooserPage() {
               </span>
             </button>
           </div>
+
+          {choiceError && <p className="text-small font-semibold text-danger-700" role="alert">{choiceError}</p>}
 
           <div className="space-y-2 pt-2">
             <p className="text-small font-medium text-amber-800">
@@ -222,7 +234,7 @@ export function RoleChooserPage() {
       >
         <div className="space-y-4">
           <p className="text-body text-ink-700">
-            You will be signed out as doctor on this browser before starting a patient session.
+            You will be signed out as doctor on this browser.
           </p>
           <div className="flex justify-end gap-3">
             <Button variant="ghost" onClick={() => setConfirmDoctorSignOut(false)}>

@@ -179,6 +179,36 @@
   animation: gentle-float 5s ease-in-out infinite;
 }
 
+.role-chooser-greeting {
+  font-family: "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Bengali", "Noto Sans Telugu", var(--font-sans);
+}
+
+.role-chooser-card {
+  transform-style: preserve-3d;
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .role-chooser-card:hover {
+    transform: perspective(900px) rotateX(1deg) rotateY(-2deg) translateY(-4px);
+  }
+}
+
+@keyframes greeting-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.greeting-fade {
+  animation: greeting-fade 420ms ease-out both;
+}
+
 .animate-shimmer {
   background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
   background-size: 200% 100%;

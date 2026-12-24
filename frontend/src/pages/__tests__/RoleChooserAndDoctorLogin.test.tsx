@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthSessionRedirect } from "../../components/auth/AuthSessionRedirect";
+import { ProtectedRoute } from "../../components/auth/ProtectedRoute";
+import { AppShell } from "../../components/layout/AppShell";
 import { PublicLayout } from "../../components/layout/PublicLayout";
 import { AuthProvider } from "../../features/auth/AuthContext";
 import * as api from "../../lib/api";
@@ -15,11 +18,19 @@ function renderApp(initialPath: string, ui: React.ReactNode) {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <MemoryRouter initialEntries={[initialPath]}>{ui}</MemoryRouter>
-      </AuthProvider>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <AuthProvider>
+          <AuthSessionRedirect />
+          {ui}
+        </AuthProvider>
+      </MemoryRouter>
     </QueryClientProvider>
   );
+}
+
+function CurrentPath() {
+  const location = useLocation();
+  return <div data-testid="current-path">{`${location.pathname}${location.search}`}</div>;
 }
 
 beforeEach(() => {
@@ -34,6 +45,10 @@ afterEach(() => {
 
 describe("RoleChooserPage & DoctorLoginPage", () => {
   it("shows role chooser on first visit and redirects on later visits when sunocare_role is saved", async () => {
+    vi.spyOn(api, "startGuestSession").mockResolvedValue({
+      access_code: "ABCD2345",
+      expires_at: "2026-12-27T10:00:00Z",
+    });
     const { unmount } = renderApp(
       "/",
       <Routes>
@@ -43,8 +58,13 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
     );
 
     expect(screen.getByRole("heading", { name: /welcome to sunocare/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /i am a patient/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /i am a patient/i })).not.toBeDisabled();
+    });
     expect(screen.getByRole("button", { name: /i am a doctor/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /i am a patient/i }));
+    await waitFor(() => expect(api.startGuestSession).toHaveBeenCalledOnce());
+    expect(await screen.findByText("Patient Dashboard Target")).toBeInTheDocument();
     unmount();
 
     // Subsequent visit with saved patient role redirects immediately without showing chooser
@@ -61,6 +81,127 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
       expect(screen.getByText("Patient Dashboard Target")).toBeInTheDocument();
     });
     expect(screen.queryByRole("heading", { name: /welcome to sunocare/i })).not.toBeInTheDocument();
+  });
+
+  it("routes public patient actions to the guest dashboard", async () => {
+    renderApp(
+      "/home",
+      <Routes>
+        <Route
+          path="/home"
+          element={
+            <PublicLayout>
+              <h1>Public Home</h1>
+            </PublicLayout>
+          }
+        />
+        <Route path="/patient" element={<div>Guest Dashboard Target</div>} />
+      </Routes>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "I am a patient" })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "I am a patient" }));
+    expect(await screen.findByText("Guest Dashboard Target")).toBeInTheDocument();
+    expect(window.localStorage.getItem(ROLE_STORAGE_KEY)).toBe("patient");
+  });
+
+  it("signs a doctor out after confirmation from the public patient action", async () => {
+    vi.spyOn(api, "fetchCurrentUser").mockResolvedValue({
+      id: "doctor-1",
+      full_name: "Dr. Example",
+      email: "doctor@example.com",
+      role: "doctor",
+    });
+    const logoutSpy = vi.spyOn(api, "logoutAccount").mockResolvedValue(undefined);
+
+    renderApp(
+      "/home",
+      <Routes>
+        <Route
+          path="/home"
+          element={
+            <PublicLayout>
+              <h1>Public Home</h1>
+            </PublicLayout>
+          }
+        />
+        <Route path="/patient" element={<div>Guest Dashboard Target</div>} />
+      </Routes>
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "I am a patient" }));
+    expect(screen.getByText("You will be signed out as doctor on this browser.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out and continue" }));
+    expect(await screen.findByText("Guest Dashboard Target")).toBeInTheDocument();
+    expect(logoutSpy).toHaveBeenCalledOnce();
+    expect(window.localStorage.getItem(ROLE_STORAGE_KEY)).toBe("patient");
+  });
+
+  it("automatically starts a new guest session when a saved patient session expires", async () => {
+    window.localStorage.setItem(ROLE_STORAGE_KEY, "patient");
+    vi.spyOn(api, "fetchCurrentUser")
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({
+        id: "guest-1",
+        full_name: "Guest patient",
+        email: null,
+        role: "patient",
+        is_guest: true,
+      });
+    const startGuestSpy = vi.spyOn(api, "startGuestSession").mockResolvedValue({
+      access_code: "ABCD2345",
+      expires_at: "2026-12-27T10:00:00Z",
+    });
+
+    renderApp(
+      "/patient",
+      <Routes>
+        <Route
+          path="/patient"
+          element={
+            <ProtectedRoute requiredRole="patient">
+              <div>Guest Dashboard Ready</div>
+            </ProtectedRoute>
+          }
+        />
+      </Routes>
+    );
+
+    expect(await screen.findByText("Guest Dashboard Ready")).toBeInTheDocument();
+    expect(startGuestSpy).toHaveBeenCalledOnce();
+  });
+
+  it("requires confirmation and signs out a doctor before starting a patient session", async () => {
+    vi.spyOn(api, "fetchCurrentUser").mockResolvedValue({
+      id: "doctor-1",
+      full_name: "Dr. Example",
+      email: "doctor@example.com",
+      role: "doctor",
+    });
+    const logoutSpy = vi.spyOn(api, "logoutAccount").mockResolvedValue(undefined);
+    const startGuestSpy = vi.spyOn(api, "startGuestSession").mockResolvedValue({
+      access_code: "ABCD2345",
+      expires_at: "2026-12-27T10:00:00Z",
+    });
+
+    renderApp(
+      "/",
+      <Routes>
+        <Route path="/" element={<RoleChooserPage />} />
+        <Route path="/patient" element={<div>Guest Dashboard Target</div>} />
+      </Routes>
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /i am a patient/i }));
+    expect(screen.getByText("You will be signed out as doctor on this browser.")).toBeInTheDocument();
+    expect(logoutSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /sign out & continue as patient/i }));
+    expect(await screen.findByText("Guest Dashboard Target")).toBeInTheDocument();
+    expect(logoutSpy).toHaveBeenCalledOnce();
+    expect(startGuestSpy).toHaveBeenCalledOnce();
   });
 
   it("Switch role clears sunocare_role and returns to /", async () => {
@@ -86,6 +227,69 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
       expect(screen.getByText("Role Chooser Target")).toBeInTheDocument();
     });
     expect(window.localStorage.getItem(ROLE_STORAGE_KEY)).toBeNull();
+  });
+
+  it("redirects an expired doctor session to login with the current path", async () => {
+    window.localStorage.setItem(ROLE_STORAGE_KEY, "doctor");
+    renderApp(
+      "/doctor/consultations/case-1?tab=reply",
+      <Routes>
+        <Route path="/doctor/consultations/:id" element={<CurrentPath />} />
+        <Route path="/doctor/login" element={<CurrentPath />} />
+      </Routes>
+    );
+
+    window.dispatchEvent(new Event(api.AUTH_UNAUTHORIZED_EVENT));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("current-path")).toHaveTextContent(
+        "/doctor/login?next=%2Fdoctor%2Fconsultations%2Fcase-1%3Ftab%3Dreply"
+      );
+    });
+  });
+
+  it("shows doctor account actions and changes the password without ending this session", async () => {
+    window.localStorage.setItem(ROLE_STORAGE_KEY, "doctor");
+    const signOut = vi.fn();
+    const signOutEverywhere = vi.fn();
+    const changePasswordSpy = vi.spyOn(api, "changeDoctorPassword").mockResolvedValue({
+      detail: "Password updated. Other sessions have been signed out.",
+    });
+
+    renderApp(
+      "/doctor",
+      <AppShell
+        pageTitle="Doctor Dashboard"
+        navItems={[]}
+        userName="Dr. Example"
+        userRole="doctor"
+        onSignOut={signOut}
+        onSignOutEverywhere={signOutEverywhere}
+      >
+        <h1>Doctor dashboard content</h1>
+      </AppShell>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Account menu for Dr. Example" }));
+    expect(screen.getByRole("menuitem", { name: "Dashboard" })).toHaveAttribute("href", "/doctor");
+    expect(screen.getByRole("menuitem", { name: "Sign out everywhere" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Switch role" }));
+    expect(window.localStorage.getItem(ROLE_STORAGE_KEY)).toBeNull();
+    expect(signOut).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: "Account menu for Dr. Example" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
+    fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "StrongPass123" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "NewStrongPass456" } });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "NewStrongPass456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update password" }));
+
+    expect(await screen.findByText(/other active sessions have been signed out/i)).toBeInTheDocument();
+    expect(changePasswordSpy).toHaveBeenCalledWith({
+      current_password: "StrongPass123",
+      new_password: "NewStrongPass456",
+    });
   });
 
   it("DoctorLoginPage renders split-screen layout, remember checkbox checked by default, and register tab", () => {

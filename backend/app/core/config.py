@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     GUEST_RETENTION_HOURS: int = 72
 
     @property
+    def cookie_secure(self) -> bool:
+        """Require Secure cookies in production, even if the development default is unchanged."""
+        return self.COOKIE_SECURE or self.ENVIRONMENT.strip().lower() == "production"
+
+    @property
     def audio_segment_max_seconds(self) -> int:
         """Per-request STT cap. Falls back to the legacy setting and stays within provider limits."""
         raw = (

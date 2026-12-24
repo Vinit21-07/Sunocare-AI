@@ -15,6 +15,7 @@ export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) 
   const { user, isLoading, refreshUser } = useAuth();
   const location = useLocation();
   const [autoStarting, setAutoStarting] = useState(false);
+  const [autoStartError, setAutoStartError] = useState(false);
 
   const savedRole = getSavedRole();
 
@@ -25,14 +26,16 @@ export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) 
       !isLoading &&
       !user &&
       savedRole === "patient" &&
-      !autoStarting
+      !autoStarting &&
+      !autoStartError
     ) {
       setAutoStarting(true);
       void startGuestSession()
         .then(() => refreshUser())
+        .catch(() => setAutoStartError(true))
         .finally(() => setAutoStarting(false));
     }
-  }, [requiredRole, isLoading, user, savedRole, autoStarting, refreshUser]);
+  }, [requiredRole, isLoading, user, savedRole, autoStarting, autoStartError, refreshUser]);
 
   if (isLoading || autoStarting) {
     return (
@@ -51,6 +54,22 @@ export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) 
       return <Navigate to={`/doctor/login?next=${next}`} replace />;
     }
     if (requiredRole === "patient" && savedRole === "patient") {
+      if (autoStartError) {
+        return (
+          <PageContainer className="flex min-h-[60vh] flex-col items-center justify-center gap-4 text-center">
+            <p className="text-body font-semibold text-danger-700" role="alert">
+              We could not start a patient session. Please check your connection and try again.
+            </p>
+            <button
+              type="button"
+              onClick={() => setAutoStartError(false)}
+              className="min-h-[48px] rounded-full bg-brand-700 px-5 font-semibold text-white hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
+            >
+              Try again
+            </button>
+          </PageContainer>
+        );
+      }
       return null;
     }
     return <Navigate to="/" replace />;

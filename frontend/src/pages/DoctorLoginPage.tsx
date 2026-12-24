@@ -58,6 +58,11 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
 
   const loginEmailRef = useRef<HTMLInputElement>(null);
   const loginPasswordRef = useRef<HTMLInputElement>(null);
+  const regNameRef = useRef<HTMLInputElement>(null);
+  const regEmailRef = useRef<HTMLInputElement>(null);
+  const regPasswordRef = useRef<HTMLInputElement>(null);
+  const regConfirmRef = useRef<HTMLInputElement>(null);
+  const regTermsRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (user?.role === "doctor") {
@@ -102,6 +107,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
       } else {
         setLoginFormError("Email or password is incorrect");
       }
+      loginEmailRef.current?.focus();
     } finally {
       setIsLoggingIn(false);
     }
@@ -131,6 +137,11 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
 
     if (Object.keys(errors).length > 0) {
       setRegErrors(errors);
+      if (errors.full_name) regNameRef.current?.focus();
+      else if (errors.email) regEmailRef.current?.focus();
+      else if (errors.password) regPasswordRef.current?.focus();
+      else if (errors.confirm_password) regConfirmRef.current?.focus();
+      else if (errors.accepted_terms) regTermsRef.current?.focus();
       return;
     }
 
@@ -143,6 +154,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
         password: regPassword,
         role: "doctor",
         accepted_terms: regTerms,
+        remember,
       });
       setSavedRole("doctor");
       navigate(nextPath, { replace: true });
@@ -155,6 +167,10 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
           password: err.fieldErrors.password,
           accepted_terms: err.fieldErrors.accepted_terms,
         });
+        if (err.fieldErrors.full_name) regNameRef.current?.focus();
+        else if (err.fieldErrors.email) regEmailRef.current?.focus();
+        else if (err.fieldErrors.password) regPasswordRef.current?.focus();
+        else if (err.fieldErrors.accepted_terms) regTermsRef.current?.focus();
       } else {
         setRegFormError("Unable to create account right now.");
       }
@@ -241,6 +257,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
       )}
 
       <Input
+        ref={regNameRef}
         label="Full name"
         name="full_name"
         autoComplete="name"
@@ -251,6 +268,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
       />
 
       <Input
+        ref={regEmailRef}
         label="Email address"
         name="reg_email"
         type="email"
@@ -263,6 +281,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
 
       <div className="relative">
         <Input
+          ref={regPasswordRef}
           label="Password"
           name="reg_password"
           type={showRegPassword ? "text" : "password"}
@@ -284,6 +303,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
       </div>
 
       <Input
+        ref={regConfirmRef}
         label="Confirm password"
         name="confirm_password"
         type={showRegPassword ? "text" : "password"}
@@ -297,6 +317,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
       <div className="space-y-1">
         <label className="flex items-start gap-2.5 text-small text-ink-700 cursor-pointer">
           <input
+            ref={regTermsRef}
             type="checkbox"
             checked={regTerms}
             onChange={(e) => setRegTerms(e.target.checked)}
@@ -314,6 +335,19 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
         )}
       </div>
 
+      <div className="space-y-1">
+        <label className="flex items-center gap-2.5 text-small font-medium text-ink-800 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+            className="h-4 w-4 rounded border-ink-300 text-brand-600 focus:ring-brand-600"
+          />
+          Keep me signed in on this device
+        </label>
+        <p className="pl-6 text-caption text-ink-500">Untick this on a shared computer.</p>
+      </div>
+
       <Button type="submit" variant="primary" size="lg" className="w-full" loading={isRegistering}>
         Create doctor account
       </Button>
@@ -326,7 +360,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
       <div
         aria-hidden="true"
         className="relative h-[180px] lg:h-auto lg:min-h-screen bg-cover bg-center overflow-hidden"
-        style={{ backgroundImage: "url('/images/auth-hero.jpg')" }}
+        style={{ backgroundImage: "url('/images/auth-hero.svg')" }}
       >
         <div className="absolute inset-0 bg-gradient-to-t from-ink-950/90 via-ink-900/40 to-ink-900/20" />
 

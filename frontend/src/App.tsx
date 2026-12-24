@@ -1,7 +1,8 @@
 import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
+import { AuthSessionRedirect } from "./components/auth/AuthSessionRedirect";
 import { Navbar, PageContainer } from "./components/layout";
 import { Skeleton, ToastProvider } from "./components/ui";
 import { AuthProvider } from "./features/auth/AuthContext";
@@ -16,7 +17,7 @@ import { TranslationCheckPage } from "./pages/TranslationCheckPage";
 import { VoiceCheckPage } from "./pages/VoiceCheckPage";
 
 const StartWizardPage = lazy(() =>
-  import("./pages/SimpleStartWizardPage").then((m) => ({ default: m.SimpleStartWizardPage }))
+  import("./pages/StartWizardPage").then((m) => ({ default: m.StartWizardPage }))
 );
 const TrackReplyPage = lazy(() =>
   import("./pages/TrackReplyPage").then((m) => ({ default: m.TrackReplyPage }))
@@ -76,9 +77,10 @@ function PublicSuspenseFallback() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <ToastProvider>
-          <BrowserRouter>
+      <BrowserRouter>
+        <AuthProvider>
+          <ToastProvider>
+            <AuthSessionRedirect />
             <Suspense fallback={<PublicSuspenseFallback />}>
               <Routes>
                 <Route path="/" element={<RoleChooserPage />} />
@@ -103,33 +105,29 @@ export function App() {
                   path="/patient"
                   element={
                     <ProtectedRoute requiredRole="patient">
-                      <PatientDashboardPage />
+                      <Outlet />
                     </ProtectedRoute>
                   }
-                />
-                <Route path="/patient/profile" element={<Navigate to="/start" replace />} />
-                <Route path="/patient/voice-check" element={<VoiceCheckPage />} />
-                <Route path="/patient/translation-check" element={<TranslationCheckPage />} />
-                <Route
-                  path="/patient/microphone-test"
-                  element={<Navigate to="/patient/voice-check" replace />}
-                />
+                >
+                  <Route index element={<PatientDashboardPage />} />
+                  <Route path="profile" element={<Navigate to="/patient" replace />} />
+                  <Route path="voice-check" element={<VoiceCheckPage />} />
+                  <Route path="translation-check" element={<TranslationCheckPage />} />
+                  <Route path="microphone-test" element={<Navigate to="/patient/voice-check" replace />} />
+                  <Route path="*" element={<Navigate to="/patient" replace />} />
+                </Route>
                 <Route
                   path="/doctor"
                   element={
                     <ProtectedRoute requiredRole="doctor">
-                      <DoctorDashboardPage />
+                      <Outlet />
                     </ProtectedRoute>
                   }
-                />
-                <Route
-                  path="/doctor/consultations/:id"
-                  element={
-                    <ProtectedRoute requiredRole="doctor">
-                      <DoctorConsultationDetailPage />
-                    </ProtectedRoute>
-                  }
-                />
+                >
+                  <Route index element={<DoctorDashboardPage />} />
+                  <Route path="consultations/:id" element={<DoctorConsultationDetailPage />} />
+                  <Route path="*" element={<Navigate to="/doctor" replace />} />
+                </Route>
 
                 <Route
                   path="/status"
@@ -152,9 +150,9 @@ export function App() {
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Suspense>
-          </BrowserRouter>
-        </ToastProvider>
-      </AuthProvider>
+          </ToastProvider>
+        </AuthProvider>
+      </BrowserRouter>
     </QueryClientProvider>
   );
 }

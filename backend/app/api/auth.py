@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import login_rate_limiter
-from app.core.security import set_auth_cookie
+from app.core.security import decode_access_token, hash_password, set_auth_cookie, verify_password
 from app.db.session import get_db
 from app.models.user import User, UserRole
-from app.schemas.auth import LoginRequest, RegisterRequest, UserResponse
+from app.schemas.auth import ChangePasswordRequest, LoginRequest, RegisterRequest, UserResponse
 from app.services.auth_service import (
     DuplicateEmailError,
     InvalidCredentialsError,
@@ -71,7 +71,7 @@ def register(
             },
         ) from None
 
-    _set_session_cookie(response, user, settings)
+    _set_session_cookie(response, user, settings, remember=payload.remember)
     return UserResponse.model_validate(user)
 
 
@@ -116,7 +116,7 @@ def logout(
         path="/",
         httponly=True,
         samesite="lax",
-        secure=settings.COOKIE_SECURE,
+        secure=settings.cookie_secure,
     )
     return {"detail": "Signed out"}
 
@@ -137,9 +137,36 @@ def logout_all(
         path="/",
         httponly=True,
         samesite="lax",
-        secure=settings.COOKIE_SECURE,
+        secure=settings.cookie_secure,
     )
     return {"detail": "Signed out everywhere"}
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, str]:
+    """Change the current doctor's password and invalidate their other sessions."""
+    if current_user.role != UserRole.DOCTOR:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Doctor account required.")
+    if not current_user.password_hash or not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
+
+    token = request.cookies.get(settings.COOKIE_NAME)
+    remember = bool(token and decode_access_token(token, settings).get("rem") is True)
+
+    current_user.password_hash = hash_password(payload.new_password)
+    current_user.token_version += 1
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    _set_session_cookie(response, current_user, settings, remember=remember)
+    return {"detail": "Password updated. Other sessions have been signed out."}
 
 
 @router.get("/me", response_model=UserResponse)

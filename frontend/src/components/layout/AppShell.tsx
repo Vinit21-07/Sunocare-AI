@@ -1,8 +1,10 @@
-import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentType, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { LogOut, Menu, Stethoscope, X } from "lucide-react";
-import { Avatar, Button } from "../ui";
+import { ChevronDown, LogOut, Menu, Stethoscope, X } from "lucide-react";
+import { clearSavedRole } from "../../lib/roleStorage";
+import { ApiError, changeDoctorPassword } from "../../lib/api";
+import { Alert, Avatar, Button, Input, Modal } from "../ui";
 
 export interface AppShellNavItem {
   label: string;
@@ -30,10 +32,53 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
   const location = useLocation();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuButtonRef = useRef<HTMLButtonElement>(null);
   const wasOpenRef = useRef(false);
+
+  const handleChangePassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPasswordError(null);
+    setPasswordUpdated(false);
+    if (!currentPassword) {
+      setPasswordError("Enter your current password.");
+      return;
+    }
+    if (newPassword.length < 10 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setPasswordError("New password must be at least 10 characters and include a letter and a number.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New passwords do not match.");
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      await changeDoctorPassword({ current_password: currentPassword, new_password: newPassword });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordUpdated(true);
+    } catch (error) {
+      setPasswordError(
+        error instanceof ApiError ? error.message : "Unable to update your password right now."
+      );
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
 
   useEffect(() => {
     if (drawerOpen) {
@@ -61,6 +106,28 @@ export function AppShell({
       menuButtonRef.current?.focus();
     }
   }, [drawerOpen]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    accountMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const handleClickOutside = (event: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(event.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAccountMenuOpen(false);
+        accountMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [accountMenuOpen]);
 
   const renderSidebarContent = (isMobile: boolean) => (
     <div className="flex h-full flex-col justify-between bg-white">
@@ -208,15 +275,104 @@ export function AppShell({
                 year: "numeric",
               })}
             </p>
-            {onSignOutEverywhere && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void onSignOutEverywhere()}
+            <div className="relative" ref={accountMenuRef}>
+              <button
+                ref={accountMenuButtonRef}
+                type="button"
+                aria-label={`Account menu for ${userName}`}
+                aria-haspopup="menu"
+                aria-expanded={accountMenuOpen}
+                aria-controls="doctor-account-menu"
+                onClick={() => setAccountMenuOpen((open) => !open)}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-ink-200 bg-white px-2.5 text-small font-semibold text-ink-800 hover:bg-ink-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 sm:px-3.5"
               >
-                Sign out everywhere
-              </Button>
-            )}
+                <Avatar name={userName} size="sm" />
+                <span className="hidden max-w-36 truncate sm:inline">{userName}</span>
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              </button>
+              {accountMenuOpen && (
+                <div
+                  id="doctor-account-menu"
+                  role="menu"
+                  aria-label={`${userRole} account`}
+                  onKeyDown={(event) => {
+                    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+                    event.preventDefault();
+                    const items = Array.from(
+                      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')
+                    );
+                    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+                    const nextIndex = event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? items.length - 1
+                        : (currentIndex + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+                    items[nextIndex]?.focus();
+                  }}
+                  className="absolute right-0 top-full z-30 mt-2 w-56 rounded-2xl border border-ink-200 bg-white p-1.5 shadow-lg"
+                >
+                  <Link
+                    role="menuitem"
+                    to={userRole === "doctor" ? "/doctor" : "/patient"}
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex min-h-[44px] items-center rounded-xl px-3 py-2 text-small font-medium text-ink-700 hover:bg-ink-100"
+                  >
+                    {userRole === "doctor" ? "Dashboard" : "Patient dashboard"}
+                  </Link>
+                  {userRole === "doctor" && (
+                    <button
+                      role="menuitem"
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setPasswordError(null);
+                        setPasswordUpdated(false);
+                        setChangePasswordOpen(true);
+                      }}
+                      className="flex min-h-[44px] w-full items-center rounded-xl px-3 py-2 text-left text-small font-medium text-ink-700 hover:bg-ink-100"
+                    >
+                      Change password
+                    </button>
+                  )}
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      clearSavedRole();
+                      setAccountMenuOpen(false);
+                      void onSignOut();
+                    }}
+                    className="flex min-h-[44px] w-full items-center rounded-xl px-3 py-2 text-left text-small font-medium text-ink-700 hover:bg-ink-100"
+                  >
+                    Switch role
+                  </button>
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      void onSignOut();
+                    }}
+                    className="flex min-h-[44px] w-full items-center rounded-xl px-3 py-2 text-left text-small font-medium text-ink-700 hover:bg-ink-100"
+                  >
+                    Sign out
+                  </button>
+                  {onSignOutEverywhere && (
+                    <button
+                      role="menuitem"
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        void onSignOutEverywhere();
+                      }}
+                      className="flex min-h-[44px] w-full items-center rounded-xl px-3 py-2 text-left text-small font-medium text-danger-700 hover:bg-danger-50"
+                    >
+                      Sign out everywhere
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -224,6 +380,56 @@ export function AppShell({
           <div className="mx-auto w-full max-w-5xl animate-page-enter">{children}</div>
         </main>
       </div>
+      <Modal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+        title="Change password"
+      >
+        {passwordUpdated ? (
+          <div className="space-y-4">
+            <Alert variant="success">
+              Password updated. Other active sessions have been signed out.
+            </Alert>
+            <Button variant="primary" onClick={() => setChangePasswordOpen(false)}>
+              Done
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={(event) => void handleChangePassword(event)} className="space-y-4">
+            {passwordError && <Alert variant="danger" title="Password not changed">{passwordError}</Alert>}
+            <Input
+              label="Current password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+            <Input
+              label="New password"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              hint="At least 10 characters, including a letter and a number."
+            />
+            <Input
+              label="Confirm new password"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+            />
+            <div className="flex justify-end gap-3">
+              <Button type="button" variant="ghost" onClick={() => setChangePasswordOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={isChangingPassword}>
+                Update password
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

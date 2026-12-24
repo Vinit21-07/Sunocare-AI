@@ -7,6 +7,8 @@ export interface HealthResponse {
 
 export type UserRole = "patient" | "doctor";
 
+export const AUTH_UNAUTHORIZED_EVENT = "sunocare:auth-unauthorized";
+
 export interface AuthUser {
   id: string;
   full_name: string;
@@ -22,6 +24,7 @@ export interface RegisterPayload {
   password: string;
   role: UserRole;
   accepted_terms: boolean;
+  remember?: boolean;
 }
 
 export interface LoginPayload {
@@ -101,6 +104,14 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      path !== "/api/auth/login" &&
+      path !== "/api/auth/register" &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+    }
     throw await apiErrorFromResponse(response, `Request failed with status ${response.status}`);
   }
 
@@ -119,6 +130,9 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
   });
 
   if (response.status === 401) {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+    }
     return null;
   }
 
@@ -138,6 +152,18 @@ export async function registerAccount(payload: RegisterPayload): Promise<AuthUse
 
 export async function loginAccount(payload: LoginPayload): Promise<AuthUser> {
   return requestJson<AuthUser>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+}
+
+export async function changeDoctorPassword(payload: ChangePasswordPayload): Promise<{ detail: string }> {
+  return requestJson<{ detail: string }>("/api/auth/change-password", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -385,7 +411,9 @@ export interface IntakeDetailsData {
     age_group?: string | null;
     sex?: string | null;
     weight_kg?: number | null;
+    weight_known?: boolean | null;
     height_cm?: number | null;
+    height_known?: boolean | null;
     callback_consent?: boolean | null;
     callback_phone?: string | null;
   };
@@ -708,6 +736,10 @@ export async function uploadIntakeFile(
 
 export async function fetchIntakeFiles(): Promise<ConsultationFileMeta[]> {
   return requestJson<ConsultationFileMeta[]>("/api/intake/files", { method: "GET" });
+}
+
+export function getIntakeFileUrl(fileId: string): string {
+  return `${API_BASE_URL}/api/intake/files/${fileId}`;
 }
 
 export async function deleteIntakeFile(fileId: string): Promise<void> {

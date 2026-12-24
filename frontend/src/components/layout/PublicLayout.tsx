@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Contrast, Menu, PhoneCall, Stethoscope, X } 
 import { siteConfig } from "../../content/site";
 import { useAuth } from "../../features/auth/AuthContext";
 import { clearSavedRole, setSavedRole } from "../../lib/roleStorage";
-import { Button } from "../ui";
+import { Button, Modal } from "../ui";
 import { PageContainer } from "./PageContainer";
 
 interface NavLinkItem {
@@ -27,11 +27,12 @@ export interface PublicLayoutProps {
 }
 
 export function PublicLayout({ breadcrumbLabel, children }: PublicLayoutProps) {
-  const { user, logout, logoutAll } = useAuth();
+  const { user, isLoading, logout, logoutAll } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [doctorMenuOpen, setDoctorMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [confirmPatientSwitch, setConfirmPatientSwitch] = useState(false);
   const [textSize, setTextSize] = useState<"base" | "lg" | "xl">(() => {
     if (typeof window === "undefined") return "base";
     const saved = window.localStorage.getItem("sunocare_text_size");
@@ -92,8 +93,24 @@ export function PublicLayout({ breadcrumbLabel, children }: PublicLayoutProps) {
   }, [doctorMenuOpen]);
 
   const handlePatientPill = () => {
+    if (isLoading) return;
+    if (user?.role === "doctor") {
+      setConfirmPatientSwitch(true);
+      return;
+    }
     setSavedRole("patient");
     navigate("/patient");
+  };
+
+  const confirmSwitchToPatient = async () => {
+    setConfirmPatientSwitch(false);
+    try {
+      await logout();
+      setSavedRole("patient");
+      navigate("/patient");
+    } catch {
+      setConfirmPatientSwitch(true);
+    }
   };
 
   const handleDoctorPill = () => {
@@ -242,6 +259,7 @@ export function PublicLayout({ breadcrumbLabel, children }: PublicLayoutProps) {
               variant="primary"
               size="sm"
               className="rounded-full px-4"
+              disabled={isLoading}
               onClick={handlePatientPill}
             >
               I am a patient
@@ -371,6 +389,7 @@ export function PublicLayout({ breadcrumbLabel, children }: PublicLayoutProps) {
               <Button
                 variant="primary"
                 className="w-full rounded-full"
+                disabled={isLoading}
                 onClick={() => {
                   setMobileOpen(false);
                   handlePatientPill();
@@ -534,6 +553,24 @@ export function PublicLayout({ breadcrumbLabel, children }: PublicLayoutProps) {
           </div>
         </PageContainer>
       </footer>
+
+      <Modal
+        open={confirmPatientSwitch}
+        onClose={() => setConfirmPatientSwitch(false)}
+        title="Switch to patient mode?"
+      >
+        <div className="space-y-4">
+          <p className="text-body text-ink-700">You will be signed out as doctor on this browser.</p>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => setConfirmPatientSwitch(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={() => void confirmSwitchToPatient()}>
+              Sign out and continue
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

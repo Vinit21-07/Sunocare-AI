@@ -1,9 +1,13 @@
+from datetime import datetime, timezone
+
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
+from app.core.config import Settings
+from app.core.security import hash_password
 from app.main import app
 from app.models.user import User, UserRole
 
@@ -54,6 +58,7 @@ def test_register_doctor_success_and_patient_rejected(
     set_cookie = res.headers.get("set-cookie", "")
     assert "sunocare_session=" in set_cookie
     assert "HttpOnly" in set_cookie
+    assert "Max-Age=2592000" in set_cookie
 
     stored = db_session.scalar(select(User).where(User.email == "doctor@example.com"))
     assert stored is not None
@@ -185,6 +190,12 @@ def test_login_remember_me_sets_30_day_or_session_cookie(client: TestClient) -> 
     assert "Max-Age=" not in cookie_header_sess
 
 
+def test_cookie_secure_is_forced_in_production() -> None:
+    assert Settings(ENVIRONMENT="production").cookie_secure is True
+    assert Settings(ENVIRONMENT="development").cookie_secure is False
+    assert Settings(ENVIRONMENT="development", COOKIE_SECURE=True).cookie_secure is True
+
+
 def test_logout_all_bumps_token_version_and_invalidates_tokens(
     client: TestClient, db_session: Session
 ) -> None:
@@ -201,6 +212,62 @@ def test_logout_all_bumps_token_version_and_invalidates_tokens(
     client.cookies.set("sunocare_session", old_cookie)
     me_res = client.get("/api/auth/me")
     assert me_res.status_code == 401
+
+
+def test_password_change_bumps_token_version_and_keeps_current_session(
+    client: TestClient, db_session: Session
+) -> None:
+    reg = client.post("/api/auth/register", json=_register_payload(email="change@example.com"))
+    assert reg.status_code == 201
+    old_cookie = client.cookies.get("sunocare_session")
+    assert old_cookie
+
+    invalid = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "WrongPassword123", "new_password": "NewStrongPass456"},
+    )
+    assert invalid.status_code == 400
+
+    changed = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "StrongPass123", "new_password": "NewStrongPass456"},
+    )
+    assert changed.status_code == 200
+    assert client.cookies.get("sunocare_session") != old_cookie
+
+    user = db_session.scalar(select(User).where(User.email == "change@example.com"))
+    assert user is not None
+    assert user.token_version == 2
+
+    new_cookie = client.cookies.get("sunocare_session")
+    assert new_cookie
+    client.cookies.set("sunocare_session", old_cookie)
+    assert client.get("/api/auth/me").status_code == 401
+    client.cookies.set("sunocare_session", new_cookie)
+    assert client.get("/api/auth/me").status_code == 200
+
+
+def test_guest_account_cannot_log_in_with_credentials(
+    client: TestClient, db_session: Session
+) -> None:
+    guest = User(
+        email="guest-login@example.com",
+        password_hash=hash_password("StrongPass123"),
+        full_name="Guest patient",
+        role=UserRole.PATIENT,
+        is_guest=True,
+        access_code="ABCD2345",
+        terms_accepted_at=datetime.now(timezone.utc),
+    )
+    db_session.add(guest)
+    db_session.commit()
+
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "guest-login@example.com", "password": "StrongPass123"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Incorrect email or password"
 
 
 def test_sliding_renewal_reissues_cookie_after_24_hours(
