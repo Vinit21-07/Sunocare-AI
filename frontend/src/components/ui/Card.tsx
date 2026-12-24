@@ -4,6 +4,7 @@ import clsx from "clsx";
 export interface CardProps {
   children: ReactNode;
   className?: string;
+  interactive?: boolean;
 }
 
 export interface CardSectionProps {
@@ -11,11 +12,12 @@ export interface CardSectionProps {
   className?: string;
 }
 
-export function Card({ children, className }: CardProps) {
+export function Card({ children, className, interactive = false }: CardProps) {
   return (
     <div
       className={clsx(
         "rounded-2xl border border-ink-200/80 bg-surface-card shadow-sm",
+        interactive && "transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md",
         className
       )}
     >

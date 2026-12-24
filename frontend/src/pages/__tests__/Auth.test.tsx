@@ -62,25 +62,25 @@ describe("Auth pages and ProtectedRoute", () => {
     ).toBeInTheDocument();
   });
 
-  it("ProtectedRoute redirects unauthenticated users to /login", async () => {
+  it("ProtectedRoute redirects unauthenticated doctors to /doctor/login with next param", async () => {
     renderWithAuth(
-      "/patient",
+      "/doctor",
       <Routes>
         <Route
-          path="/patient"
+          path="/doctor"
           element={
-            <ProtectedRoute requiredRole="patient">
-              <div>Patient Secret Area</div>
+            <ProtectedRoute requiredRole="doctor">
+              <div>Doctor Secret Area</div>
             </ProtectedRoute>
           }
         />
-        <Route path="/login" element={<div>Login Destination</div>} />
+        <Route path="/doctor/login" element={<div>Doctor Login Destination</div>} />
       </Routes>
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Login Destination")).toBeInTheDocument();
+      expect(screen.getByText("Doctor Login Destination")).toBeInTheDocument();
     });
-    expect(screen.queryByText("Patient Secret Area")).not.toBeInTheDocument();
+    expect(screen.queryByText("Doctor Secret Area")).not.toBeInTheDocument();
   });
 });

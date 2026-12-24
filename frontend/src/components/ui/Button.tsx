@@ -51,8 +51,8 @@ export function Button({
       disabled={isDisabled}
       aria-busy={loading || undefined}
       className={clsx(
-        "inline-flex items-center justify-center border font-medium transition-colors duration-150 ease-out",
-        "cursor-pointer disabled:cursor-not-allowed disabled:opacity-55",
+        "inline-flex items-center justify-center border font-medium transition-all duration-150 ease-out",
+        "cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100",
         variantClasses[variant],
         sizeClasses[size],
         className

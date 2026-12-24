@@ -1,4 +1,4 @@
-import { type InputHTMLAttributes, useId } from "react";
+import { forwardRef, type InputHTMLAttributes, useId } from "react";
 import clsx from "clsx";
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -7,15 +7,10 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   error?: string;
 }
 
-export function Input({
-  label,
-  hint,
-  error,
-  id,
-  className,
-  disabled,
-  ...rest
-}: InputProps) {
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
+  { label, hint, error, id, className, disabled, ...rest },
+  ref
+) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const hintId = `${inputId}-hint`;
@@ -31,6 +26,7 @@ export function Input({
         {label}
       </label>
       <input
+        ref={ref}
         id={inputId}
         disabled={disabled}
         aria-invalid={Boolean(error) || undefined}
@@ -58,4 +54,4 @@ export function Input({
       )}
     </div>
   );
-}
+});

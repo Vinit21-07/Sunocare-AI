@@ -39,7 +39,8 @@ All tokens are defined in [frontend/src/styles/index.css](../frontend/src/styles
 ## 2. Typography
 
 - **Font families (self-hosted via `@fontsource`, no external CDN):**
-  - `Inter` (weights 400, 500, 600, 700) for Latin text
+  - `Plus Jakarta Sans` (weights 600, 700, 800) for display headings and stat numbers (`font-display`)
+  - `Inter` (weights 400, 500, 600, 700) for Latin body text
   - `Noto Sans Devanagari` (weights 400, 500, 600, 700) for Marathi and Hindi
 - **Type scale & Devanagari-safe line-heights:**
   - `text-display`: `2.25rem` (`36px`) / `1.25`
@@ -83,6 +84,8 @@ All tokens are defined in [frontend/src/styles/index.css](../frontend/src/styles
 - **`PageContainer`**: Responsive max-width and horizontal/vertical page padding.
 - **`Section`**: Section header with optional title, description, and action slot.
 - **`Navbar`**: Responsive top bar with `"SunoCare AI"` brand mark, navigation links, actions slot, and working mobile menu toggle.
+- **`PublicLayout`**: Shared layout for all public website pages with sticky glass navbar (keyboard-accessible Product/Resources dropdowns, mobile slide-over drawer), inner-page breadcrumbs, scroll-to-top + heading focus on navigation, and multi-column footer.
+- **`ResponsiveImageSlot`**: Self-hosted WebP image component with explicit `width`/`height` and automatic gradient placeholder fallback when an image file is not yet present.
 - **`AppShell`**: Authenticated workspace shell used by both patient and doctor areas. Provides a fixed left sidebar on desktop (logo, role-driven navigation list with `aria-current="page"`, user card with `Avatar`, name, role, and `Sign out`), a top bar showing the page title, and a focus-managed collapsible mobile drawer (`Escape` closes and returns focus to the toggle button). Includes a skip-to-content link.
 
 > **Charts (Recharts):** Data visualizations use Recharts themed with design tokens (`brand-600` `#2563eb` bars, `ink-500` `#64748b` axis ticks, `ink-200` `#e2e8f0` gridlines, `brand-50` `#eff6ff` hover cursor). Every chart includes an `aria-label` summary region and a visually hidden (`sr-only`) accessible data table, and falls back to `EmptyState` when all values are zero.

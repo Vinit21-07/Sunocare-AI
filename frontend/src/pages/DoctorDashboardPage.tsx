@@ -1,11 +1,14 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   BarChart3,
   CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   Info,
+  MessageSquare,
   Users,
 } from "lucide-react";
 import {
@@ -20,6 +23,7 @@ import {
 import { AppShell } from "../components/layout";
 import {
   AIGeneratedBadge,
+  Avatar,
   Badge,
   type BadgeVariant,
   Card,
@@ -29,21 +33,29 @@ import {
   ErrorState,
   Skeleton,
   StatCard,
+  Tabs,
+  type TabItem,
 } from "../components/ui";
 import { doctorNavItems } from "../config/navigation";
 import { useAuth } from "../features/auth/AuthContext";
-import { type ConsultationStatus, fetchDoctorDashboard } from "../lib/api";
+import {
+  type ConsultationStatus,
+  fetchDoctorDashboard,
+  fetchDoctorQueue,
+} from "../lib/api";
 
 const statusVariant: Record<ConsultationStatus, BadgeVariant> = {
   draft: "neutral",
   submitted: "warning",
-  reviewed: "success",
+  reviewed: "info",
+  replied: "success",
 };
 
 const statusLabel: Record<ConsultationStatus, string> = {
   draft: "Draft",
   submitted: "Awaiting review",
   reviewed: "Reviewed",
+  replied: "Replied",
 };
 
 function formatIndiaDateTime(isoString: string | null): string {
@@ -71,17 +83,30 @@ function formatShortDate(dateStr: string): string {
 }
 
 export function DoctorDashboardPage() {
-  const { user, logout } = useAuth();
+  const { user, logout, logoutAll } = useAuth();
   const navigate = useNavigate();
+  const [activeScope, setActiveScope] = useState<"open" | "mine" | "replied">("open");
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["doctor", "dashboard"],
     queryFn: fetchDoctorDashboard,
+    refetchInterval: 20_000,
+  });
+
+  const queueQuery = useQuery({
+    queryKey: ["doctor", "queue", activeScope],
+    queryFn: () => fetchDoctorQueue(activeScope),
+    refetchInterval: 20_000,
   });
 
   const handleSignOut = async () => {
     await logout();
     navigate("/", { replace: true });
+  };
+
+  const handleSignOutEverywhere = async () => {
+    await logoutAll();
+    navigate("/doctor/login", { replace: true });
   };
 
   const fullName = data?.user.full_name ?? user?.full_name ?? "Doctor";
@@ -95,13 +120,29 @@ export function DoctorDashboardPage() {
       userName={fullName}
       userRole="doctor"
       onSignOut={handleSignOut}
+      onSignOutEverywhere={handleSignOutEverywhere}
     >
       <div className="space-y-6">
-        <div>
-          <h1 className="text-h1 font-bold text-ink-900">Welcome, {fullName}</h1>
-          <p className="mt-1 text-body text-ink-600">
-            Review submitted patient intake summaries and track recent activity.
-          </p>
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-brand-700 via-brand-600 to-accent-600 p-6 text-white shadow-md sm:p-8">
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-8 -top-8 h-40 w-40 text-white/10"
+            viewBox="0 0 160 160"
+            fill="currentColor"
+          >
+            <circle cx="80" cy="80" r="80" />
+          </svg>
+          <div className="relative">
+            <p className="text-caption font-semibold uppercase tracking-wider text-brand-100">
+              Clinician Workspace
+            </p>
+            <h1 className="mt-1 font-display text-h1 font-extrabold tracking-tight text-white">
+              Welcome, {fullName}
+            </h1>
+            <p className="mt-1 text-body text-brand-50">
+              Review submitted patient intake summaries and track recent activity.
+            </p>
+          </div>
         </div>
 
         {isLoading && (
@@ -126,36 +167,73 @@ export function DoctorDashboardPage() {
 
         {!isLoading && !isError && data && (
           <>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard
-                label="Awaiting review"
-                value={data.counts.awaiting_review}
+                label="Open queue"
+                value={data.counts.open}
                 icon={<Clock className="h-5 w-5" aria-hidden="true" />}
               />
               <StatCard
-                label="Reviewed"
-                value={data.counts.reviewed}
+                label="My patients"
+                value={data.counts.mine}
                 icon={<ClipboardCheck className="h-5 w-5" aria-hidden="true" />}
               />
               <StatCard
-                label="Patients"
+                label="Replied"
+                value={data.counts.replied}
+                icon={<MessageSquare className="h-5 w-5" aria-hidden="true" />}
+              />
+              <StatCard
+                label="Total patients"
                 value={data.counts.patients}
                 icon={<Users className="h-5 w-5" aria-hidden="true" />}
               />
             </div>
 
-            {/* Review Queue */}
+            {/* Review Queue with Open / Mine / Replied tabs */}
             <Card>
-              <CardHeader className="flex items-center justify-between gap-2">
-                <h2 className="text-h4 font-semibold text-ink-900">Review queue</h2>
-                <Badge variant="neutral">{data.queue.length} shown</Badge>
+              <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-h4 font-semibold text-ink-900">Consultations</h2>
+                <Badge variant="neutral">Auto-refreshes every 20s</Badge>
               </CardHeader>
-              <CardBody>
-                {data.queue.length === 0 ? (
+              <CardBody className="space-y-4">
+                <Tabs
+                  activeTabId={activeScope}
+                  onChange={(tabId) => setActiveScope(tabId as "open" | "mine" | "replied")}
+                  items={
+                    [
+                      {
+                        id: "open",
+                        label: `Open queue (${data.counts.open})`,
+                        content: null,
+                      },
+                      {
+                        id: "mine",
+                        label: `My patients (${data.counts.mine})`,
+                        content: null,
+                      },
+                      {
+                        id: "replied",
+                        label: `Replied (${data.counts.replied})`,
+                        content: null,
+                      },
+                    ] satisfies TabItem[]
+                  }
+                />
+
+                {queueQuery.isLoading ? (
+                  <Skeleton variant="rectangular" className="h-32 rounded-xl" />
+                ) : (queueQuery.data?.length ?? 0) === 0 ? (
                   <EmptyState
                     icon={<Clock className="h-6 w-6" aria-hidden="true" />}
-                    title="Queue is clear"
-                    description="No consultations are waiting for your review."
+                    title="No consultations in this list"
+                    description={
+                      activeScope === "open"
+                        ? "No new patient consultations are waiting to be claimed."
+                        : activeScope === "mine"
+                        ? "Claim a consultation from the Open queue to review it here."
+                        : "Consultations you have replied to will appear here."
+                    }
                   />
                 ) : (
                   <>
@@ -166,22 +244,40 @@ export function DoctorDashboardPage() {
                           <tr className="border-b border-ink-200 text-caption font-semibold uppercase tracking-wider text-ink-500">
                             <th className="py-2.5 pr-4">Patient</th>
                             <th className="py-2.5 px-4">Status</th>
-                            <th className="py-2.5 pl-4 text-right">Submitted (IST)</th>
+                            <th className="py-2.5 px-4 text-right">Submitted (IST)</th>
+                            <th className="py-2.5 pl-4 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-ink-100 text-small">
-                          {data.queue.map((item) => (
-                            <tr key={item.id}>
+                          {(queueQuery.data ?? []).map((item) => (
+                            <tr
+                              key={item.id}
+                              className="odd:bg-white even:bg-ink-50/40 hover:bg-brand-50/40 transition-colors"
+                            >
                               <td className="py-3.5 pr-4 font-medium text-ink-900">
-                                {item.patient_name}
+                                <Link
+                                  to={`/doctor/consultations/${item.id}`}
+                                  className="flex items-center gap-2.5 hover:text-brand-700"
+                                >
+                                  <Avatar name={item.patient_name} size="sm" />
+                                  <span>{item.patient_name}</span>
+                                </Link>
                               </td>
                               <td className="py-3.5 px-4">
                                 <Badge variant={statusVariant[item.status]}>
                                   {statusLabel[item.status]}
                                 </Badge>
                               </td>
-                              <td className="py-3.5 pl-4 text-right text-ink-600">
+                              <td className="py-3.5 px-4 text-right text-ink-600">
                                 {formatIndiaDateTime(item.submitted_at)}
+                              </td>
+                              <td className="py-3.5 pl-4 text-right">
+                                <Link
+                                  to={`/doctor/consultations/${item.id}`}
+                                  className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline"
+                                >
+                                  Open <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                                </Link>
                               </td>
                             </tr>
                           ))}
@@ -191,22 +287,24 @@ export function DoctorDashboardPage() {
 
                     {/* Mobile stacked cards */}
                     <ul className="space-y-3 md:hidden">
-                      {data.queue.map((item) => (
-                        <li
-                          key={item.id}
-                          className="rounded-xl border border-ink-200 bg-ink-50/40 p-4 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-small font-semibold text-ink-900">
-                              {item.patient_name}
+                      {(queueQuery.data ?? []).map((item) => (
+                        <li key={item.id}>
+                          <Link
+                            to={`/doctor/consultations/${item.id}`}
+                            className="block rounded-xl border border-ink-200 bg-ink-50/40 p-4 space-y-2 hover:border-brand-300"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-small font-semibold text-ink-900">
+                                {item.patient_name}
+                              </p>
+                              <Badge variant={statusVariant[item.status]}>
+                                {statusLabel[item.status]}
+                              </Badge>
+                            </div>
+                            <p className="text-caption text-ink-600">
+                              Submitted: {formatIndiaDateTime(item.submitted_at)}
                             </p>
-                            <Badge variant={statusVariant[item.status]}>
-                              {statusLabel[item.status]}
-                            </Badge>
-                          </div>
-                          <p className="text-caption text-ink-600">
-                            Submitted: {formatIndiaDateTime(item.submitted_at)}
-                          </p>
+                          </Link>
                         </li>
                       ))}
                     </ul>
@@ -244,6 +342,12 @@ export function DoctorDashboardPage() {
                             }))}
                             margin={{ top: 8, right: 12, left: -16, bottom: 4 }}
                           >
+                            <defs>
+                              <linearGradient id="sunocareBarGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#2563eb" stopOpacity={1} />
+                                <stop offset="100%" stopColor="#0d9488" stopOpacity={0.85} />
+                              </linearGradient>
+                            </defs>
                             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                             <XAxis
                               dataKey="label"
@@ -270,7 +374,7 @@ export function DoctorDashboardPage() {
                             <Bar
                               dataKey="submitted_count"
                               name="Submissions"
-                              fill="#2563eb"
+                              fill="url(#sunocareBarGrad)"
                               radius={[6, 6, 0, 0]}
                             />
                           </BarChart>

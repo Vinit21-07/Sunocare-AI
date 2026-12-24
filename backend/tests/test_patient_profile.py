@@ -4,6 +4,10 @@ from fastapi.testclient import TestClient
 
 
 def _register(client: TestClient, email: str, role: str, full_name: str = "Aarav Kulkarni") -> None:
+    if role == "patient":
+        res = client.post("/api/guest/start", json={})
+        assert res.status_code == 201
+        return
     res = client.post(
         "/api/auth/register",
         json={
@@ -17,11 +21,7 @@ def _register(client: TestClient, email: str, role: str, full_name: str = "Aarav
     assert res.status_code == 201
 
 
-def test_languages_requires_auth_and_returns_23_with_3_selectable(client: TestClient) -> None:
-    unauth = client.get("/api/languages")
-    assert unauth.status_code == 401
-
-    _register(client, "lang.user@example.com", "patient")
+def test_languages_is_public_and_returns_23_with_3_selectable(client: TestClient) -> None:
     res = client.get("/api/languages")
     assert res.status_code == 200
 
@@ -41,8 +41,8 @@ def test_profile_defaults_save_persists_and_flips_dashboard(client: TestClient) 
     initial = client.get("/api/patient/profile")
     assert initial.status_code == 200
     assert initial.json() == {
-        "full_name": "Aarav Kulkarni",
-        "email": "prof.p1@example.com",
+        "full_name": "Guest Patient",
+        "email": None,
         "preferred_language": None,
         "date_of_birth": None,
         "profile_complete": False,
@@ -64,7 +64,7 @@ def test_profile_defaults_save_persists_and_flips_dashboard(client: TestClient) 
     assert saved.status_code == 200
     assert saved.json() == {
         "full_name": "Aarav S. Kulkarni",
-        "email": "prof.p1@example.com",
+        "email": None,
         "preferred_language": "mr-IN",
         "date_of_birth": "1995-05-15",
         "profile_complete": True,

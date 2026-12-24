@@ -50,3 +50,40 @@ class LoginRateLimiter:
 
 
 login_rate_limiter = LoginRateLimiter()
+
+
+class UserRateLimiter:
+    """In-memory per-process sliding-window rate limiter keyed by user ID."""
+
+    def __init__(self, max_requests: int = 20, window_seconds: int = 60) -> None:
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, user_key: str) -> bool:
+        """Return True and record a hit if under the limit, else False."""
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            timestamps = [ts for ts in self._hits.get(user_key, []) if ts > cutoff]
+            if len(timestamps) >= self.max_requests:
+                self._hits[user_key] = timestamps
+                return False
+            timestamps.append(now)
+            self._hits[user_key] = timestamps
+            return True
+
+    def clear_all(self) -> None:
+        """Clear all rate-limit entries (used by tests)."""
+        with self._lock:
+            self._hits.clear()
+
+
+stt_rate_limiter = UserRateLimiter(max_requests=40, window_seconds=60)
+reply_file_rate_limiter = UserRateLimiter(max_requests=30, window_seconds=3600)
+translate_rate_limiter = UserRateLimiter(max_requests=20, window_seconds=60)
+tts_rate_limiter = UserRateLimiter(max_requests=20, window_seconds=60)
+guest_start_rate_limiter = UserRateLimiter(max_requests=20, window_seconds=3600)
+guest_resume_rate_limiter = UserRateLimiter(max_requests=10, window_seconds=900)
+file_upload_rate_limiter = UserRateLimiter(max_requests=20, window_seconds=3600)

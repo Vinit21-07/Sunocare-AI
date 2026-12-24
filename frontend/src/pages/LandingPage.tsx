@@ -1,10 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
+import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
   CheckCircle2,
-  FileCheck2,
-  Hand,
-  HeartHandshake,
   Languages,
   MessageSquareQuote,
   Mic,
@@ -14,665 +13,453 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
-import clsx from "clsx";
-import { Navbar, PageContainer, Section, type NavbarLink } from "../components/layout";
+import { PageContainer, PublicLayout, Section } from "../components/layout";
+import { OrbVisual } from "../components/three/OrbVisual";
 import {
   AIGeneratedBadge,
-  Alert,
   Badge,
   Button,
   Card,
   CardBody,
-  CardHeader,
   LanguageChip,
 } from "../components/ui";
-import { useAuth } from "../features/auth/AuthContext";
-import { useReveal } from "../hooks/useReveal";
+import { ResponsiveImageSlot } from "../components/ui/ResponsiveImageSlot";
+import { imageSlots } from "../content/site";
+import { useDocumentMeta } from "../hooks/useDocumentMeta";
+import { fetchLanguages } from "../lib/api";
 
-const landingNavLinks: NavbarLink[] = [
-  { label: "How it works", to: "#how-it-works" },
-  { label: "For patients", to: "#for-patients" },
-  { label: "For doctors", to: "#for-doctors" },
-  { label: "Safety", to: "#safety" },
-  { label: "Languages", to: "#languages" },
+const carouselSlots = [
+  imageSlots["hero-doctor-patient-consult"],
+  imageSlots["patient-voice-phone"],
+  imageSlots["doctor-reviewing-tablet"],
+  imageSlots["family-caregiver"],
+  imageSlots["clinic-reception-india"],
 ];
-
-const howItWorksSteps = [
-  {
-    step: "01",
-    title: "Patient speaks in their language",
-    description:
-      "Patients record their symptoms naturally in their preferred language instead of struggling with unfamiliar medical terms.",
-    icon: Mic,
-  },
-  {
-    step: "02",
-    title: "AI transcribes and translates",
-    description:
-      "The backend transcribes the audio, translates it with an AI-generated label, and extracts structured facts linked to transcript quotes.",
-    icon: Languages,
-  },
-  {
-    step: "03",
-    title: "Patient reviews and confirms",
-    description:
-      "Before sharing, the patient reviews their original words alongside the structured summary and confirms accuracy.",
-    icon: CheckCircle2,
-  },
-  {
-    step: "04",
-    title: "Doctor reviews the structured summary and replies",
-    description:
-      "Doctors can inspect, edit, and correct any detail, then reply—with the reply translated and spoken back to the patient.",
-    icon: Stethoscope,
-  },
-];
-
-const safetySafeguards = [
-  {
-    title: "Never diagnoses or prescribes",
-    description:
-      "SunoCare AI is strictly a communication and documentation assistant. It never diagnoses conditions or recommends medication.",
-    icon: ShieldAlert,
-  },
-  {
-    title: "Original words always preserved",
-    description:
-      "The patient's exact original statement is always kept verbatim beside every AI translation and summary.",
-    icon: MessageSquareQuote,
-  },
-  {
-    title: "AI output always labelled",
-    description:
-      "Every AI-generated translation and extracted fact carries a visible AI-generated label so nothing is mistaken for direct speech.",
-    icon: FileCheck2,
-  },
-  {
-    title: "Patient confirms first",
-    description:
-      "Patients review and confirm important details in their own words before the intake summary is finalized.",
-    icon: UserCheck,
-  },
-  {
-    title: "Doctor can review and correct everything",
-    description:
-      "Clinicians remain in full control and can edit or override any part of the generated documentation.",
-    icon: ShieldCheck,
-  },
-  {
-    title: "Uncertain details flagged, never guessed",
-    description:
-      "Contradictory or unclear details are flagged for review, and unmentioned fields are recorded as 'not stated'.",
-    icon: HeartHandshake,
-  },
-];
-
-const plannedCapabilities = [
-  {
-    title: "Other 20 scheduled Indian languages",
-    detail: "Planned for phased evaluation and testing after Marathi, Hindi, and English.",
-  },
-  {
-    title: "Regional dialects & mixed-language speech",
-    detail: "Planned support for code-switched and regional speech patterns.",
-  },
-  {
-    title: "Indian Sign Language (camera-based)",
-    detail: "Research stage — planned exploration for accessible visual intake.",
-  },
-  {
-    title: "Text & pictogram communication",
-    detail: "Planned visual and text-based intake options for non-verbal or low-literacy workflows.",
-  },
-  {
-    title: "Caregiver-assisted mode",
-    detail: "Planned workflow allowing a family member or caregiver to assist during intake.",
-  },
-];
-
-function RevealBlock({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  const { ref, visible } = useReveal<HTMLDivElement>();
-  return (
-    <div
-      ref={ref}
-      className={clsx(
-        "transition-all duration-200 ease-out",
-        visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3",
-        className
-      )}
-    >
-      {children}
-    </div>
-  );
-}
 
 export function LandingPage() {
-  const { user, logout } = useAuth();
-  const dashboardPath = user?.role === "doctor" ? "/doctor" : "/patient";
+  useDocumentMeta({
+    title: "SunoCare AI — Multilingual Healthcare Communication Assistant",
+    description:
+      "SunoCare AI helps patients and doctors in India communicate clearly across language barriers without diagnosing or prescribing.",
+  });
 
-  const navActions = user ? (
-    <>
-      <span className="text-small font-medium text-ink-700 px-2">{user.full_name}</span>
-      <Link to={dashboardPath}>
-        <Button variant="primary" size="sm">
-          Dashboard
-        </Button>
-      </Link>
-      <Button variant="ghost" size="sm" onClick={() => void logout()}>
-        Sign out
-      </Button>
-    </>
-  ) : (
-    <>
-      <Link to="/login">
-        <Button variant="ghost" size="sm">
-          Sign in
-        </Button>
-      </Link>
-      <Link to="/register">
-        <Button variant="primary" size="sm">
-          Get started
-        </Button>
-      </Link>
-    </>
-  );
+  const languagesQuery = useQuery({
+    queryKey: ["public", "languages"],
+    queryFn: fetchLanguages,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const languages = languagesQuery.data ?? [];
+  const totalLanguages = languages.length > 0 ? languages.length : null;
+  const inDevLanguages = languages.filter((l) => l.status === "in_development");
+  const plannedCount =
+    languages.length > 0 ? languages.filter((l) => l.status === "planned").length : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface-page text-ink-900 overflow-x-hidden">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-small focus:font-semibold focus:text-white focus:shadow-md"
-      >
-        Skip to main content
-      </a>
-
-      <Navbar links={landingNavLinks} actions={navActions} />
-
-      <main id="main-content" className="flex-1">
-        {/* Hero */}
-        <section className="border-b border-ink-200/70 bg-gradient-to-b from-white via-surface-page to-surface-page">
-          <PageContainer className="py-12 sm:py-16 lg:py-20">
-            <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-              <div className="lg:col-span-6 space-y-6">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="info">Hackathon Prototype</Badge>
-                  <Badge variant="neutral">In Development</Badge>
-                </div>
-
-                <h1 className="text-display font-bold tracking-tight text-ink-900 sm:text-4xl lg:text-[2.75rem] lg:leading-[1.18]">
-                  Breaking the language barrier between patients and doctors in India
-                </h1>
-
-                <p className="text-body text-ink-700 max-w-xl">
-                  SunoCare AI helps patients share symptoms in their own language and helps doctors
-                  review clear, verified clinical documentation. SunoCare AI is a communication and
-                  documentation assistant and does not diagnose or prescribe.
-                </p>
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Link to="/register">
-                    <Button
-                      variant="primary"
-                      size="lg"
-                      rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
-                    >
-                      Get started
-                    </Button>
-                  </Link>
-                  <a href="#how-it-works">
-                    <Button variant="secondary" size="lg">
-                      See how it works
-                    </Button>
-                  </a>
-                </div>
+    <PublicLayout>
+      {/* Sunrise Hero */}
+      <section className="relative overflow-hidden border-b border-ink-200/70 bg-sunrise-hero">
+        <PageContainer className="py-12 sm:py-16 lg:py-20">
+          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
+            <div className="lg:col-span-6 space-y-6 animate-page-enter">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="info">Hackathon Prototype</Badge>
+                <Badge variant="success">No patient login required</Badge>
               </div>
 
-              {/* Code-drawn two-sided conversation illustration */}
-              <div className="lg:col-span-6">
-                <Card className="border-brand-200/80 shadow-md overflow-hidden">
-                  <CardHeader className="flex flex-wrap items-center justify-between gap-2 bg-brand-50/60">
-                    <div className="flex items-center gap-2">
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        aria-hidden="true"
-                        className="text-brand-600 shrink-0"
-                      >
-                        <rect width="24" height="24" rx="6" fill="currentColor" fillOpacity="0.14" />
-                        <path
-                          d="M12 6v12M6 12h12"
-                          stroke="currentColor"
-                          strokeWidth="2.2"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                      <span className="text-small font-semibold text-ink-900">
-                        Multilingual Consultation View
-                      </span>
-                    </div>
-                    <Badge variant="success">Patient Confirmed</Badge>
-                  </CardHeader>
+              <h1 className="font-display text-display font-extrabold tracking-tight text-ink-900 sm:text-4xl lg:text-[3rem] lg:leading-[1.12]">
+                Speak in your{" "}
+                <span className="font-serif italic font-semibold text-brand-700">
+                  own language
+                </span>
+                . Be understood by your doctor.
+              </h1>
 
-                  <CardBody className="space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="rounded-xl border border-ink-200 bg-ink-50/60 p-4">
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-caption font-semibold uppercase tracking-wider text-ink-600">
-                            Original Statement
-                          </span>
-                          <LanguageChip nativeName="मराठी" englishName="Marathi" />
-                        </div>
-                        <p className="text-body font-medium text-ink-900">
-                          &ldquo;मला गेल्या तीन दिवसांपासून ताप आणि घशात खवखव आहे.&rdquo;
-                        </p>
-                      </div>
+              <p className="text-body text-ink-700 max-w-xl">
+                SunoCare AI helps patients in India describe symptoms by voice, touch, or text—with
+                no account or password—and gives doctors clear, verifiable summaries. SunoCare AI is
+                a communication and documentation assistant and does not diagnose or prescribe.
+              </p>
 
-                      <div className="rounded-xl border border-info-200 bg-info-50/50 p-4">
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-caption font-semibold uppercase tracking-wider text-info-800">
-                            English Translation
-                          </span>
-                          <AIGeneratedBadge />
-                        </div>
-                        <p className="text-body text-ink-800">
-                          &ldquo;I have had a fever and a sore throat for the past three days.&rdquo;
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-ink-200 bg-white p-3.5 text-small">
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                        <span className="font-semibold text-ink-900">
-                          Structured Intake Facts
-                        </span>
-                        <AIGeneratedBadge />
-                      </div>
-                      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-caption text-ink-700">
-                        <div>
-                          <dt className="inline font-semibold text-ink-900">Symptoms: </dt>
-                          <dd className="inline">Fever, sore throat</dd>
-                        </div>
-                        <div>
-                          <dt className="inline font-semibold text-ink-900">Duration: </dt>
-                          <dd className="inline">3 days</dd>
-                        </div>
-                        <div>
-                          <dt className="inline font-semibold text-ink-900">Allergies: </dt>
-                          <dd className="inline">not stated</dd>
-                        </div>
-                        <div>
-                          <dt className="inline font-semibold text-ink-900">Current meds: </dt>
-                          <dd className="inline">not stated</dd>
-                        </div>
-                      </dl>
-                    </div>
-
-                    <p className="text-caption text-ink-500 text-center">
-                      Illustration of how a conversation is displayed. Not real patient data.
-                    </p>
-                  </CardBody>
-                </Card>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Link to="/start">
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    className="rounded-full px-6"
+                    rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+                  >
+                    Describe your problem
+                  </Button>
+                </Link>
+                <Link to="/track">
+                  <Button variant="secondary" size="lg" className="rounded-full">
+                    Check a reply
+                  </Button>
+                </Link>
+                <Link
+                  to="/how-it-works"
+                  className="inline-flex min-h-[44px] items-center px-2 text-small font-semibold text-brand-700 hover:underline"
+                >
+                  See how it works
+                </Link>
               </div>
             </div>
-          </PageContainer>
-        </section>
 
-        {/* The Problem */}
-        <PageContainer className="py-12 sm:py-16 space-y-16 sm:space-y-20">
-          <RevealBlock>
-            <Section
-              title="The problem"
-              description="Why language barriers affect everyday clinical communication."
-            >
-              <div id="problem" className="scroll-mt-20">
-                <Card>
-                  <CardBody className="grid gap-6 md:grid-cols-2 md:items-center">
-                    <div className="space-y-3">
-                      <h3 className="text-h4 font-semibold text-ink-900">
-                        Critical details get lost when patients and doctors do not share a language
-                      </h3>
-                      <p className="text-body text-ink-700">
-                        Across India, patients frequently visit clinics where the doctor speaks a
-                        different regional language or documents notes in English. Patients may
-                        struggle to describe symptom timelines, existing conditions, or medication
-                        history, while clinicians have limited time to bridge the gap manually.
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-ink-200 bg-ink-50/70 p-5 space-y-2.5">
-                      <p className="text-small font-semibold text-ink-900">
-                        What SunoCare AI focuses on:
-                      </p>
-                      <ul className="space-y-2 text-small text-ink-700">
-                        <li className="flex items-start gap-2">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>Letting patients speak in their own words</span>
-                        </li>
-                        <li className="flex items-start gap-2">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>Preserving original statements alongside AI translations</span>
-                        </li>
-                        <li className="flex items-start gap-2">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>Keeping both patient confirmation and doctor review in the loop</span>
-                        </li>
-                      </ul>
-                    </div>
-                  </CardBody>
-                </Card>
-              </div>
-            </Section>
-          </RevealBlock>
+            {/* 3D Orb + Floating Glass Chips */}
+            <div className="lg:col-span-6 relative">
+              <div className="relative mx-auto max-w-md">
+                <OrbVisual className="h-72 sm:h-80 w-full rounded-3xl border border-white/70 bg-white/40 shadow-lg backdrop-blur-sm" />
 
-          {/* How It Works */}
-          <RevealBlock>
-            <div id="how-it-works" className="scroll-mt-20">
-              <Section
-                title="How it works"
-                description="Four transparent steps from spoken symptoms to doctor-verified reply."
-              >
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {howItWorksSteps.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <Card key={item.step} className="h-full">
-                        <CardBody className="flex flex-col gap-3">
-                          <div className="flex items-center justify-between">
-                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
-                              <Icon className="h-5 w-5" aria-hidden="true" />
-                            </span>
-                            <span className="text-caption font-bold text-ink-400">
-                              STEP {item.step}
-                            </span>
-                          </div>
-                          <h3 className="text-h4 font-semibold text-ink-900">{item.title}</h3>
-                          <p className="text-small text-ink-600">{item.description}</p>
-                        </CardBody>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </Section>
-            </div>
-          </RevealBlock>
-
-          {/* For Patients & For Doctors */}
-          <RevealBlock>
-            <Section
-              title="Built for both sides of the consultation"
-              description="Planned MVP capabilities grounded in the SunoCare AI architecture."
-            >
-              <div className="grid gap-6 md:grid-cols-2">
-                <div id="for-patients" className="scroll-mt-20">
-                  <Card className="h-full">
-                    <CardHeader className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-                          <Users className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                        <h3 className="text-h4 font-semibold text-ink-900">For patients</h3>
-                      </div>
-                      <Badge variant="neutral">Planned</Badge>
-                    </CardHeader>
-                    <CardBody>
-                      <ul className="space-y-3 text-small text-ink-700">
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>Record voice symptoms directly from the browser</span>
-                        </li>
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Review your original transcript, AI translation, and extracted facts
-                            before confirming
-                          </span>
-                        </li>
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Receive the doctor&apos;s reply translated and spoken aloud in your
-                            language
-                          </span>
-                        </li>
-                      </ul>
-                    </CardBody>
-                  </Card>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <LanguageChip nativeName="मराठी" englishName="Marathi" />
+                  <LanguageChip nativeName="हिन्दी" englishName="Hindi" />
+                  <LanguageChip nativeName="English" englishName="English" />
+                  <Badge variant="neutral">தமிழ் · Planned</Badge>
+                  <Badge variant="neutral">বাংলা · Planned</Badge>
+                  <Badge variant="neutral">తెలుగు · Planned</Badge>
                 </div>
 
-                <div id="for-doctors" className="scroll-mt-20">
-                  <Card className="h-full">
-                    <CardHeader className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-                          <Stethoscope className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                        <h3 className="text-h4 font-semibold text-ink-900">For doctors</h3>
-                      </div>
-                      <Badge variant="neutral">Planned</Badge>
-                    </CardHeader>
-                    <CardBody>
-                      <ul className="space-y-3 text-small text-ink-700">
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Read structured symptom summaries where each fact links to a supporting
-                            transcript quote
-                          </span>
-                        </li>
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            See unmentioned details explicitly marked as &ldquo;not stated&rdquo;
-                            instead of guessed
-                          </span>
-                        </li>
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Edit or correct any extracted detail and write a reply that is
-                            translated for the patient
-                          </span>
-                        </li>
-                      </ul>
-                    </CardBody>
-                  </Card>
-                </div>
-              </div>
-            </Section>
-          </RevealBlock>
-
-          {/* Safety and Trust */}
-          <RevealBlock>
-            <div id="safety" className="scroll-mt-20">
-              <Section
-                title="Safety and trust"
-                description="Non-negotiable healthcare safeguards built into the system rules."
-              >
-                <Alert variant="info" title="Communication & documentation assistant only">
-                  SunoCare AI is a communication and documentation assistant and does not diagnose
-                  or prescribe.
-                </Alert>
-
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {safetySafeguards.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <Card key={item.title} className="h-full">
-                        <CardBody className="space-y-2.5">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-success-50 text-success-700">
-                            <Icon className="h-5 w-5" aria-hidden="true" />
-                          </div>
-                          <h3 className="text-h4 font-semibold text-ink-900">{item.title}</h3>
-                          <p className="text-small text-ink-600">{item.description}</p>
-                        </CardBody>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </Section>
-            </div>
-          </RevealBlock>
-
-          {/* Languages and Accessibility */}
-          <RevealBlock>
-            <div id="languages" className="scroll-mt-20">
-              <Section
-                title="Languages and accessibility"
-                description="Honest rollout status — we only claim support for languages that are implemented and tested."
-              >
-                <div className="grid gap-6 lg:grid-cols-12">
-                  <Card className="lg:col-span-5">
-                    <CardHeader className="flex items-center justify-between gap-2">
-                      <h3 className="text-h4 font-semibold text-ink-900">First MVP languages</h3>
-                      <Badge variant="info">In development</Badge>
-                    </CardHeader>
-                    <CardBody className="space-y-4">
-                      <p className="text-small text-ink-600">
-                        Marathi, Hindi, and English are the first languages being built and
-                        evaluated for speech-to-text, translation, and text-to-speech.
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <LanguageChip nativeName="मराठी" englishName="Marathi" />
-                        <LanguageChip nativeName="हिन्दी" englishName="Hindi" />
-                        <LanguageChip nativeName="English" englishName="English" />
-                      </div>
-                    </CardBody>
-                  </Card>
-
-                  <Card className="lg:col-span-7">
-                    <CardHeader className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Hand className="h-5 w-5 text-brand-600" aria-hidden="true" />
-                        <h3 className="text-h4 font-semibold text-ink-900">
-                          Additional languages &amp; accessibility modes
-                        </h3>
-                      </div>
-                      <Badge variant="neutral">Planned</Badge>
-                    </CardHeader>
-                    <CardBody>
-                      <ul className="divide-y divide-ink-100">
-                        {plannedCapabilities.map((item) => (
-                          <li
-                            key={item.title}
-                            className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
-                          >
-                            <div>
-                              <p className="text-small font-semibold text-ink-900">{item.title}</p>
-                              <p className="text-caption text-ink-600">{item.detail}</p>
-                            </div>
-                            <Badge variant="neutral" className="self-start sm:self-center shrink-0">
-                              Planned
-                            </Badge>
-                          </li>
-                        ))}
-                      </ul>
-                    </CardBody>
-                  </Card>
-                </div>
-              </Section>
-            </div>
-          </RevealBlock>
-
-          {/* Final Call-to-Action Band */}
-          <RevealBlock>
-            <section
-              aria-label="Get started"
-              className="rounded-2xl border border-brand-200 bg-gradient-to-r from-brand-600 to-brand-700 px-6 py-10 text-white shadow-md sm:px-10 sm:py-12"
-            >
-              <div className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
-                <div className="max-w-2xl space-y-2">
-                  <h2 className="text-h2 font-bold text-white">
-                    Follow the SunoCare AI build
-                  </h2>
-                  <p className="text-body text-brand-100">
-                    Explore our system status or check back as patient and doctor accounts roll out
-                    in the next development step.
+                <div className="mt-4 rounded-2xl border border-white/80 bg-white/90 p-4 shadow-md backdrop-blur-md">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-caption font-semibold text-amber-800 border border-amber-200">
+                      Fever · 2 days
+                    </span>
+                    <AIGeneratedBadge />
+                  </div>
+                  <p className="text-small text-ink-900 font-medium">
+                    &ldquo;मला तीन दिवसांपासून ताप आहे.&rdquo; → &ldquo;I have had a fever for
+                    three days.&rdquo;
+                  </p>
+                  <p className="mt-2 text-caption text-ink-500">
+                    Illustration of the interface. Not real patient data.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <Link to="/register">
-                    <Button
-                      variant="secondary"
-                      size="lg"
-                      rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
-                    >
-                      Get started
-                    </Button>
-                  </Link>
-                  <Link to="/login">
-                    <Button
-                      variant="ghost"
-                      size="lg"
-                      className="text-white hover:bg-white/15 hover:text-white"
-                    >
-                      Sign in
-                    </Button>
-                  </Link>
-                </div>
               </div>
-            </section>
-          </RevealBlock>
-        </PageContainer>
-      </main>
-
-      <footer className="border-t border-ink-200 bg-white">
-        <PageContainer className="py-8">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <p className="text-small font-bold text-ink-900">SunoCare AI</p>
-              <p className="text-caption text-ink-600">
-                SunoCare AI is a communication and documentation assistant and does not diagnose or
-                prescribe.
-              </p>
-              <p className="text-caption text-ink-500">
-                Hackathon prototype — features marked Planned are not yet implemented.
-              </p>
-            </div>
-            <div className="flex items-center gap-4 text-small">
-              <Link
-                to="/status"
-                className="font-medium text-brand-700 hover:text-brand-800 hover:underline"
-              >
-                System status
-              </Link>
             </div>
           </div>
         </PageContainer>
-      </footer>
-    </div>
+      </section>
+
+      {/* Safeguards Trust Strip */}
+      <section
+        aria-label="Core healthcare safeguards"
+        className="border-b border-ink-200/70 bg-white/90"
+      >
+        <PageContainer className="py-5">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="flex items-center gap-2.5 text-small font-medium text-ink-800">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>Never diagnoses or prescribes</span>
+            </div>
+            <div className="flex items-center gap-2.5 text-small font-medium text-ink-800">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+                <MessageSquareQuote className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>Original words preserved</span>
+            </div>
+            <div className="flex items-center gap-2.5 text-small font-medium text-ink-800">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-50 text-accent-600">
+                <UserCheck className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>Patient confirms first</span>
+            </div>
+            <div className="flex items-center gap-2.5 text-small font-medium text-ink-800">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-50 text-accent-600">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>Doctor reviews &amp; corrects</span>
+            </div>
+          </div>
+        </PageContainer>
+      </section>
+
+      {/* Horizontal Scroll-Snap Photo Carousel */}
+      <PageContainer className="py-12 sm:py-16 space-y-16">
+        <Section
+          title="Built for clinics across India"
+          description="Designed for patients, family caregivers, and busy clinicians."
+        >
+          <div className="flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory">
+            {carouselSlots.map((slot) => (
+              <div key={slot.id} className="w-72 sm:w-80 shrink-0 snap-start">
+                <ResponsiveImageSlot slot={slot} />
+              </div>
+            ))}
+          </div>
+        </Section>
+      </PageContainer>
+
+      {/* Deep Teal Animated How-It-Works Section */}
+      <section className="bg-teal-deep py-14 sm:py-20 text-white">
+        <PageContainer className="space-y-10">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="space-y-2 max-w-xl">
+              <p className="text-caption font-semibold uppercase tracking-wider text-teal-200">
+                How it works
+              </p>
+              <h2 className="font-display text-h1 font-bold text-white">
+                Four transparent steps from spoken symptoms to doctor reply
+              </h2>
+            </div>
+            <Link to="/how-it-works">
+              <Button variant="secondary" size="sm">
+                Full walkthrough
+              </Button>
+            </Link>
+          </div>
+
+          <div className="relative grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                step: "1",
+                title: "Patient speaks or taps",
+                desc: "Choose your language, speak or tap body areas and symptoms.",
+                icon: Mic,
+              },
+              {
+                step: "2",
+                title: "AI transcribes & translates",
+                desc: "Original words stay untouched; AI translation is clearly labelled.",
+                icon: Languages,
+              },
+              {
+                step: "3",
+                title: "Patient confirms",
+                desc: "Review everything and receive an 8-character code to check replies.",
+                icon: CheckCircle2,
+              },
+              {
+                step: "4",
+                title: "Doctor reviews & replies",
+                desc: "Clinician reads the structured summary and sends a translated reply.",
+                icon: Stethoscope,
+              },
+            ].map((item, idx) => {
+              const Icon = item.icon;
+              return (
+                <motion.div
+                  key={item.step}
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.3 }}
+                  transition={{ duration: 0.35, delay: idx * 0.08 }}
+                  className="rounded-2xl border border-white/15 bg-white/10 p-6 backdrop-blur-sm space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 text-teal-100">
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span className="font-display text-h3 font-bold text-teal-200">
+                      0{item.step}
+                    </span>
+                  </div>
+                  <h3 className="font-display text-h4 font-bold text-white">{item.title}</h3>
+                  <p className="text-small text-teal-100/90">{item.desc}</p>
+                </motion.div>
+              );
+            })}
+          </div>
+        </PageContainer>
+      </section>
+
+      {/* Bold Blue Guest CTA Band */}
+      <section className="bg-[#1D4ED8] py-12 text-white">
+        <PageContainer className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
+          <div className="space-y-2 max-w-2xl">
+            <h2 className="font-display text-h1 font-extrabold text-white">
+              No account. No password. Just speak.
+            </h2>
+            <p className="text-body text-blue-100">
+              Start describing your symptoms right away and save your 8-character code to read your
+              doctor&apos;s reply later.
+            </p>
+          </div>
+          <Link to="/start">
+            <Button
+              variant="secondary"
+              size="lg"
+              className="rounded-full px-6"
+              rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+            >
+              Start now
+            </Button>
+          </Link>
+        </PageContainer>
+      </section>
+
+      <PageContainer className="py-12 sm:py-16 space-y-16">
+        {/* 3D-Tilt Feature Cards */}
+        <Section
+          title="Explore SunoCare AI"
+          description="Designed around patient clarity, clinician control, and strict safety rules."
+        >
+          <div className="grid gap-6 md:grid-cols-3">
+            {[
+              {
+                title: "For patients",
+                desc: "Speak in your preferred language, tap where it hurts, and read doctor replies with your access code.",
+                to: "/for-patients",
+                cta: "Learn more",
+                icon: Users,
+              },
+              {
+                title: "For doctors",
+                desc: "Inspect original statements, labelled AI translations, and structured intake summaries.",
+                to: "/for-doctors",
+                cta: "Learn more",
+                icon: Stethoscope,
+              },
+              {
+                title: "Safety & trust",
+                desc: "Never diagnoses, never guesses unstated facts, and deletes guest data after 72 hours.",
+                to: "/safety",
+                cta: "Read safeguards",
+                icon: ShieldCheck,
+              },
+            ].map((card) => {
+              const Icon = card.icon;
+              return (
+                <Card
+                  key={card.title}
+                  interactive
+                  className="h-full transition-transform duration-200 hover:-translate-y-1.5 hover:shadow-xl"
+                >
+                  <CardBody className="flex h-full flex-col justify-between gap-4">
+                    <div className="space-y-2">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <h3 className="font-display text-h4 font-bold text-ink-900">{card.title}</h3>
+                      <p className="text-small text-ink-600">{card.desc}</p>
+                    </div>
+                    <Link
+                      to={card.to}
+                      className="inline-flex items-center gap-1.5 text-small font-semibold text-brand-700 hover:underline"
+                    >
+                      <span>{card.cta}</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  </CardBody>
+                </Card>
+              );
+            })}
+          </div>
+        </Section>
+
+        {/* Doctor View Illustration */}
+        <Section
+          title="Built for clinician review"
+          description="Original patient words alongside clearly labelled AI translations."
+        >
+          <Card className="overflow-hidden border-ink-200 shadow-md">
+            <CardBody className="space-y-4 p-6">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-xl border border-ink-200 bg-ink-50/70 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-caption font-semibold uppercase text-ink-600">
+                      Original statement (मराठी)
+                    </span>
+                    <Badge variant="neutral">Preserved</Badge>
+                  </div>
+                  <p className="text-body font-medium text-ink-900">
+                    &ldquo;मला दोन दिवसांपासून डोकेदुखी आणि ताप आहे.&rdquo;
+                  </p>
+                </div>
+                <div className="rounded-xl border border-info-200 bg-info-50/50 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-caption font-semibold uppercase text-info-800">
+                      English summary
+                    </span>
+                    <AIGeneratedBadge />
+                  </div>
+                  <p className="text-body text-ink-900">
+                    &ldquo;I have had a headache and fever for two days.&rdquo;
+                  </p>
+                </div>
+              </div>
+              <p className="text-caption text-ink-500 text-center">
+                Illustration, not real patient data.
+              </p>
+            </CardBody>
+          </Card>
+        </Section>
+
+        {/* Live Languages Marquee */}
+        <Section
+          title="Languages"
+          description="Live status from our backend language registry."
+          action={
+            <Link to="/languages">
+              <Button variant="secondary" size="sm">
+                View all languages
+              </Button>
+            </Link>
+          }
+        >
+          <Card className="overflow-hidden">
+            <CardBody className="space-y-4">
+              {totalLanguages !== null ? (
+                <p className="text-body font-medium text-ink-900">
+                  Tracking <span className="font-bold">{totalLanguages}</span> languages:{" "}
+                  <span className="font-semibold text-brand-700">
+                    {inDevLanguages.length} in development
+                  </span>{" "}
+                  and <span className="font-semibold text-ink-700">{plannedCount} planned</span>.
+                </p>
+              ) : (
+                <p className="text-body text-ink-700">
+                  Marathi, Hindi, and English are in development; other scheduled Indian languages
+                  are planned.
+                </p>
+              )}
+
+              <div className="overflow-hidden py-1">
+                <div className="flex w-max gap-3 animate-marquee">
+                  {(languages.length > 0
+                    ? languages
+                    : [
+                        {
+                          code: "mr-IN",
+                          native_name: "मराठी",
+                          english_name: "Marathi",
+                          status: "in_development" as const,
+                        },
+                        {
+                          code: "hi-IN",
+                          native_name: "हिन्दी",
+                          english_name: "Hindi",
+                          status: "in_development" as const,
+                        },
+                        {
+                          code: "en-IN",
+                          native_name: "English",
+                          english_name: "English",
+                          status: "in_development" as const,
+                        },
+                      ]
+                  ).map((lang) => (
+                    <div
+                      key={lang.code}
+                      className="inline-flex items-center gap-2 rounded-full border border-ink-200 bg-white px-3 py-1.5 shadow-xs"
+                    >
+                      <span className="text-small font-semibold text-ink-900">
+                        {lang.native_name}
+                      </span>
+                      <span className="text-caption text-ink-500">{lang.english_name}</span>
+                      <Badge variant={lang.status === "in_development" ? "info" : "neutral"}>
+                        {lang.status === "in_development" ? "In development" : "Planned"}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </CardBody>
+          </Card>
+        </Section>
+      </PageContainer>
+    </PublicLayout>
   );
 }

@@ -1,9 +1,10 @@
-import { type ReactNode } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { type ReactNode, useEffect, useState } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/auth/AuthContext";
-import { type UserRole } from "../../lib/api";
+import { startGuestSession, type UserRole } from "../../lib/api";
+import { getSavedRole } from "../../lib/roleStorage";
 import { PageContainer } from "../layout";
-import { ErrorState, Spinner } from "../ui";
+import { Spinner } from "../ui";
 
 export interface ProtectedRouteProps {
   children: ReactNode;
@@ -11,11 +12,29 @@ export interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, refreshUser } = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
+  const [autoStarting, setAutoStarting] = useState(false);
 
-  if (isLoading) {
+  const savedRole = getSavedRole();
+
+  // Auto-start guest session if savedRole is patient and no valid guest session exists
+  useEffect(() => {
+    if (
+      requiredRole === "patient" &&
+      !isLoading &&
+      !user &&
+      savedRole === "patient" &&
+      !autoStarting
+    ) {
+      setAutoStarting(true);
+      void startGuestSession()
+        .then(() => refreshUser())
+        .finally(() => setAutoStarting(false));
+    }
+  }, [requiredRole, isLoading, user, savedRole, autoStarting, refreshUser]);
+
+  if (isLoading || autoStarting) {
     return (
       <PageContainer className="flex min-h-[60vh] items-center justify-center">
         <div className="flex items-center gap-3 text-small text-ink-600">
@@ -27,21 +46,19 @@ export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) 
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    if (requiredRole === "doctor") {
+      const next = encodeURIComponent(`${location.pathname}${location.search}`);
+      return <Navigate to={`/doctor/login?next=${next}`} replace />;
+    }
+    if (requiredRole === "patient" && savedRole === "patient") {
+      return null;
+    }
+    return <Navigate to="/" replace />;
   }
 
   if (requiredRole && user.role !== requiredRole) {
     const homeForRole = user.role === "doctor" ? "/doctor" : "/patient";
-    return (
-      <PageContainer maxWidth="md" className="py-16">
-        <ErrorState
-          title="Access denied"
-          message="You don't have access to this page"
-          retryLabel="Go to my dashboard"
-          onRetry={() => navigate(homeForRole)}
-        />
-      </PageContainer>
-    );
+    return <Navigate to={homeForRole} replace />;
   }
 
   return <>{children}</>;

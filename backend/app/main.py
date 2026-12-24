@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
@@ -7,23 +8,48 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api.ai import router as ai_router
 from app.api.audio import router as audio_router
 from app.api.auth import router as auth_router
 from app.api.doctor import router as doctor_router
+from app.api.guest import router as guest_router
+from app.api.intake import router as intake_router
 from app.api.languages import router as languages_router
 from app.api.patient import router as patient_router
+from app.api.translate import router as translate_router
+from app.api.tts import router as tts_router
 from app.core.config import Settings, get_settings
 from app.core.security import validate_secret_key_at_startup
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
+from app.services.guest_service import purge_expired_guests
 
 settings = get_settings()
 
 
+async def _hourly_guest_purge_loop() -> None:
+    while True:
+        await asyncio.sleep(3600)
+        try:
+            with SessionLocal() as db:
+                purge_expired_guests(db)
+        except Exception:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Run startup checks including secret key validation."""
+    """Run startup checks, purge expired guest sessions, and schedule hourly purge."""
     validate_secret_key_at_startup(get_settings())
-    yield
+    try:
+        with SessionLocal() as db:
+            purge_expired_guests(db)
+    except Exception:
+        pass
+    purge_task = asyncio.create_task(_hourly_guest_purge_loop())
+    try:
+        yield
+    finally:
+        purge_task.cancel()
 
 
 app = FastAPI(
@@ -77,10 +103,15 @@ async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONR
 
 
 app.include_router(auth_router, prefix="/api")
+app.include_router(guest_router, prefix="/api")
+app.include_router(intake_router, prefix="/api")
+app.include_router(ai_router, prefix="/api")
 app.include_router(audio_router, prefix="/api")
 app.include_router(languages_router, prefix="/api")
 app.include_router(patient_router, prefix="/api")
 app.include_router(doctor_router, prefix="/api")
+app.include_router(translate_router, prefix="/api")
+app.include_router(tts_router, prefix="/api")
 
 
 @app.get("/api/health")

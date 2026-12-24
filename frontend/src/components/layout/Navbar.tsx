@@ -64,7 +64,7 @@ export function Navbar({ links = [], actions, className }: NavbarProps) {
   return (
     <header
       className={clsx(
-        "sticky top-0 z-40 border-b border-ink-200/80 bg-white/95 backdrop-blur-sm",
+        "sticky top-0 z-40 border-b border-ink-200/70 bg-white/80 backdrop-blur-md",
         className
       )}
     >
@@ -73,10 +73,10 @@ export function Navbar({ links = [], actions, className }: NavbarProps) {
           to="/"
           className="inline-flex shrink-0 items-center gap-2.5 text-ink-900 hover:text-brand-700 transition-colors"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-xs">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand-600 to-accent-600 text-white shadow-sm">
             <Stethoscope className="h-5 w-5" aria-hidden="true" />
           </span>
-          <span className="text-h4 font-bold tracking-tight">SunoCare AI</span>
+          <span className="font-display text-h4 font-bold tracking-tight">SunoCare AI</span>
         </Link>
 
         {links.length > 0 && (

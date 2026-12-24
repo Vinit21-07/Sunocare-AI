@@ -305,7 +305,10 @@ export function PatientProfilePage() {
               </CardBody>
             </Card>
 
-            <div className="flex items-center justify-end gap-3">
+            <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-2xl border border-ink-200/90 bg-white/90 p-4 shadow-md backdrop-blur-md">
+              <p className="text-caption text-ink-600">
+                {hasChanges ? "You have unsaved changes." : "All changes saved."}
+              </p>
               <Button
                 type="submit"
                 variant="primary"

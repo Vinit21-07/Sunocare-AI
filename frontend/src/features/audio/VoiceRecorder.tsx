@@ -1,9 +1,10 @@
 import { Mic, RotateCcw, Square, Trash2 } from "lucide-react";
-import { Alert, Badge, Button, Card, CardBody } from "../../components/ui";
+import { Alert, Badge, Button, Card, CardBody, Skeleton } from "../../components/ui";
 import { type UseAudioRecorderResult } from "./useAudioRecorder";
 
 export interface VoiceRecorderProps {
   recorder: UseAudioRecorderResult;
+  limitsLoading?: boolean;
 }
 
 function formatTimer(seconds: number): string {
@@ -12,7 +13,7 @@ function formatTimer(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export function VoiceRecorder({ recorder }: VoiceRecorderProps) {
+export function VoiceRecorder({ recorder, limitsLoading = false }: VoiceRecorderProps) {
   const {
     status,
     elapsedSeconds,
@@ -78,9 +79,13 @@ export function VoiceRecorder({ recorder }: VoiceRecorderProps) {
             </span>
           </div>
 
-          <span className="text-caption text-ink-500">
-            Maximum {maxSeconds} seconds
-          </span>
+          {limitsLoading ? (
+            <Skeleton className="h-4 w-56" />
+          ) : (
+            <span className="text-caption text-ink-600">
+              Record up to {maxSeconds} seconds. You can record several short messages.
+            </span>
+          )}
         </div>
 
         {status === "error" && errorMessage && (
@@ -126,17 +131,16 @@ export function VoiceRecorder({ recorder }: VoiceRecorderProps) {
         )}
 
         {/* Controls */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col items-center justify-center gap-4 pt-2">
           {(status === "idle" || status === "error") && (
-            <Button
+            <button
               type="button"
-              variant="primary"
-              size="lg"
               onClick={() => void startRecording()}
-              leftIcon={<Mic className="h-4 w-4" aria-hidden="true" />}
+              aria-label="Start recording"
+              className="group relative flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-accent-600 text-white shadow-lg transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer"
             >
-              Start recording
-            </Button>
+              <Mic className="h-8 w-8" aria-hidden="true" />
+            </button>
           )}
 
           {status === "requesting-permission" && (
@@ -146,19 +150,24 @@ export function VoiceRecorder({ recorder }: VoiceRecorderProps) {
           )}
 
           {status === "recording" && (
-            <Button
-              type="button"
-              variant="danger"
-              size="lg"
-              onClick={stopRecording}
-              leftIcon={<Square className="h-4 w-4" aria-hidden="true" />}
-            >
-              Stop recording
-            </Button>
+            <div className="relative flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="absolute h-24 w-24 animate-ping rounded-full bg-danger-600/25"
+              />
+              <button
+                type="button"
+                onClick={stopRecording}
+                aria-label="Stop recording"
+                className="relative flex h-20 w-20 items-center justify-center rounded-full bg-danger-600 text-white shadow-lg transition-transform duration-150 hover:bg-danger-700 active:scale-95 cursor-pointer"
+              >
+                <Square className="h-7 w-7 fill-current" aria-hidden="true" />
+              </button>
+            </div>
           )}
 
           {(status === "recorded" || status === "uploading") && (
-            <>
+            <div className="flex flex-wrap items-center justify-center gap-3">
               <Button
                 type="button"
                 variant="secondary"
@@ -177,7 +186,7 @@ export function VoiceRecorder({ recorder }: VoiceRecorderProps) {
               >
                 Discard
               </Button>
-            </>
+            </div>
           )}
         </div>
       </CardBody>

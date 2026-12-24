@@ -16,13 +16,13 @@ def _test_only_doctor_route(
 
 
 def _register_payload(
-    email: str = "patient@example.com",
-    role: str = "patient",
+    email: str = "doctor@example.com",
+    role: str = "doctor",
     password: str = "StrongPass123",
     accepted_terms: bool = True,
 ) -> dict[str, object]:
     return {
-        "full_name": "Aarav Kulkarni",
+        "full_name": "Dr. Aarav Kulkarni",
         "email": email,
         "password": password,
         "role": role,
@@ -30,25 +30,36 @@ def _register_payload(
     }
 
 
-def test_register_patient_and_doctor_success(client: TestClient, db_session: Session) -> None:
-    """Both patient and doctor registration succeed, set HttpOnly cookie, and hash with Argon2id."""
-    for role, email in [("patient", "Patient@Example.com"), ("doctor", "Doctor@Example.com")]:
-        res = client.post("/api/auth/register", json=_register_payload(email=email, role=role))
-        assert res.status_code == 201
-        data = res.json()
-        assert data["role"] == role
-        assert data["email"] == email.lower()
-        assert "password_hash" not in data
-        assert "access_token" not in data
+def test_register_doctor_success_and_patient_rejected(
+    client: TestClient, db_session: Session
+) -> None:
+    """Doctor registration succeeds, sets HttpOnly cookie, and hashes with Argon2id; patient registration is rejected."""
+    pat_res = client.post(
+        "/api/auth/register",
+        json=_register_payload(email="Patient@Example.com", role="patient"),
+    )
+    assert pat_res.status_code == 422
 
-        set_cookie = res.headers.get("set-cookie", "")
-        assert "sunocare_session=" in set_cookie
-        assert "HttpOnly" in set_cookie
+    res = client.post(
+        "/api/auth/register",
+        json=_register_payload(email="Doctor@Example.com", role="doctor"),
+    )
+    assert res.status_code == 201
+    data = res.json()
+    assert data["role"] == "doctor"
+    assert data["email"] == "doctor@example.com"
+    assert "password_hash" not in data
+    assert "access_token" not in data
 
-        stored = db_session.scalar(select(User).where(User.email == email.lower()))
-        assert stored is not None
-        assert stored.password_hash.startswith("$argon2id$")
-        assert stored.password_hash != "StrongPass123"
+    set_cookie = res.headers.get("set-cookie", "")
+    assert "sunocare_session=" in set_cookie
+    assert "HttpOnly" in set_cookie
+
+    stored = db_session.scalar(select(User).where(User.email == "doctor@example.com"))
+    assert stored is not None
+    assert stored.password_hash is not None
+    assert stored.password_hash.startswith("$argon2id$")
+    assert stored.password_hash != "StrongPass123"
 
 
 def test_register_duplicate_email_returns_409(client: TestClient) -> None:
@@ -125,8 +136,8 @@ def test_wrong_password_and_unknown_email_give_identical_401(client: TestClient)
 
 
 def test_require_role_returns_403_for_wrong_role(client: TestClient) -> None:
-    """A patient attempting to access a doctor-only route receives 403 Forbidden."""
-    client.post("/api/auth/register", json=_register_payload(email="p1@example.com", role="patient"))
+    """A guest patient attempting to access a doctor-only route receives 403 Forbidden."""
+    client.post("/api/guest/start", json={})
     res = client.get("/api/test-only/doctor-area")
     assert res.status_code == 403
 
@@ -148,3 +159,78 @@ def test_login_rate_limiting_returns_429_after_5_failures(client: TestClient) ->
         json={"email": "limit@example.com", "password": "StrongPass123"},
     )
     assert blocked.status_code == 429
+
+
+def test_login_remember_me_sets_30_day_or_session_cookie(client: TestClient) -> None:
+    """remember=True sets Max-Age=2592000 (30d); remember=False sets a session cookie without Max-Age."""
+    client.post("/api/auth/register", json=_register_payload(email="rem@example.com"))
+    client.post("/api/auth/logout")
+
+    res_remember = client.post(
+        "/api/auth/login",
+        json={"email": "rem@example.com", "password": "StrongPass123", "remember": True},
+    )
+    assert res_remember.status_code == 200
+    cookie_header_rem = res_remember.headers.get("set-cookie", "")
+    assert "Max-Age=2592000" in cookie_header_rem
+
+    client.post("/api/auth/logout")
+
+    res_session = client.post(
+        "/api/auth/login",
+        json={"email": "rem@example.com", "password": "StrongPass123", "remember": False},
+    )
+    assert res_session.status_code == 200
+    cookie_header_sess = res_session.headers.get("set-cookie", "")
+    assert "Max-Age=" not in cookie_header_sess
+
+
+def test_logout_all_bumps_token_version_and_invalidates_tokens(
+    client: TestClient, db_session: Session
+) -> None:
+    """POST /api/auth/logout-all bumps token_version so any prior token returns 401."""
+    reg = client.post("/api/auth/register", json=_register_payload(email="tv@example.com"))
+    assert reg.status_code == 201
+    old_cookie = client.cookies.get("sunocare_session")
+    assert old_cookie
+
+    out_all = client.post("/api/auth/logout-all")
+    assert out_all.status_code == 200
+
+    # Re-attach the old token manually: must be rejected because token_version incremented
+    client.cookies.set("sunocare_session", old_cookie)
+    me_res = client.get("/api/auth/me")
+    assert me_res.status_code == 401
+
+
+def test_sliding_renewal_reissues_cookie_after_24_hours(
+    client: TestClient, db_session: Session
+) -> None:
+    """A remembered token issued >24h ago triggers sliding cookie renewal on /api/auth/me."""
+    from datetime import datetime, timedelta, timezone
+    import jwt as pyjwt
+    from app.core.config import get_settings
+
+    reg = client.post("/api/auth/register", json=_register_payload(email="slide@example.com"))
+    assert reg.status_code == 201
+    user_id = reg.json()["id"]
+    settings = get_settings()
+
+    old_iat = datetime.now(timezone.utc) - timedelta(hours=25)
+    stale_token = pyjwt.encode(
+        {
+            "sub": user_id,
+            "role": "doctor",
+            "tv": 1,
+            "rem": True,
+            "iat": old_iat,
+            "exp": datetime.now(timezone.utc) + timedelta(days=29),
+        },
+        settings.BACKEND_SECRET_KEY,
+        algorithm="HS256",
+    )
+    client.cookies.set("sunocare_session", stale_token)
+
+    me_res = client.get("/api/auth/me")
+    assert me_res.status_code == 200
+    assert "Max-Age=2592000" in me_res.headers.get("set-cookie", "")

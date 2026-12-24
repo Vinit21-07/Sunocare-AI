@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export const AUDIO_MAX_SECONDS = 120;
+export const AUDIO_MAX_SECONDS = 28;
 
 const MIME_PREFERENCE_LIST = [
   "audio/webm;codecs=opus",

@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,16 +26,34 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173"
 
     AI_PROVIDER: str = "none"
+    TRANSLATION_PROVIDER: str | None = None
     SARVAM_API_KEY: str = ""
-    SARVAM_STT_MODEL: str = "saaras:v2"
-    SARVAM_TRANSLATE_MODEL: str = "mayura:v1"
-    SARVAM_TTS_MODEL: str = "bulbul:v2"
+    SARVAM_BASE_URL: str = "https://api.sarvam.ai"
+    SARVAM_STT_MODEL: str = "saaras:v4"
+    SARVAM_TRANSLATE_MODEL: str = "sarvam-translate:v1"
+    SARVAM_TTS_MODEL: str = "bulbul:v3"
+    SARVAM_TTS_SPEAKER: str = "shubh"
     SARVAM_LLM_MODEL: str = "sarvam-m"
+    TRANSLATE_MAX_CHARS: int = 4000
+    TTS_MAX_CHARS: int = 1500
 
     VITE_API_BASE_URL: str = "http://localhost:8000"
 
-    AUDIO_MAX_SECONDS: int = 120
+    AUDIO_MAX_SECONDS: int = 28
+    AUDIO_SEGMENT_MAX_SECONDS: int | None = None
+    AUDIO_SESSION_MAX_MINUTES: int = Field(default=120, ge=0)
     AUDIO_MAX_BYTES: int = 10485760
+    GUEST_RETENTION_HOURS: int = 72
+
+    @property
+    def audio_segment_max_seconds(self) -> int:
+        """Per-request STT cap. Falls back to the legacy setting and stays within provider limits."""
+        raw = (
+            self.AUDIO_SEGMENT_MAX_SECONDS
+            if self.AUDIO_SEGMENT_MAX_SECONDS is not None
+            else self.AUDIO_MAX_SECONDS
+        )
+        return min(max(int(raw), 1), 28)
 
     @property
     def cors_origins_list(self) -> list[str]:
@@ -48,6 +67,26 @@ class Settings(BaseSettings):
     @property
     def ai_configured(self) -> bool:
         """Return True only if AI_PROVIDER is active and its matching API key is set."""
+        provider = self.AI_PROVIDER.strip().lower()
+        if provider == "none" or not provider:
+            return False
+        if provider == "sarvam":
+            return bool(self.SARVAM_API_KEY.strip())
+        return False
+
+    @property
+    def translation_configured(self) -> bool:
+        """Return True only if effective translation provider is active and has its API key."""
+        provider = (self.TRANSLATION_PROVIDER or self.AI_PROVIDER).strip().lower()
+        if provider == "none" or not provider:
+            return False
+        if provider == "sarvam":
+            return bool(self.SARVAM_API_KEY.strip())
+        return False
+
+    @property
+    def tts_configured(self) -> bool:
+        """Return True only if TTS provider is active and its API key is set."""
         provider = self.AI_PROVIDER.strip().lower()
         if provider == "none" or not provider:
             return False

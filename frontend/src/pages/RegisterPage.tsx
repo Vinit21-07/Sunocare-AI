@@ -1,11 +1,10 @@
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import clsx from "clsx";
-import { Eye, EyeOff, Stethoscope, User } from "lucide-react";
-import { Navbar, PageContainer } from "../components/layout";
+import { Eye, EyeOff, Stethoscope } from "lucide-react";
+import { AuthSplitLayout } from "../components/auth/AuthSplitLayout";
 import { Alert, Button, Card, CardBody, Input } from "../components/ui";
 import { useAuth } from "../features/auth/AuthContext";
-import { ApiError, type UserRole } from "../lib/api";
+import { ApiError } from "../lib/api";
 
 interface FormErrors {
   full_name?: string;
@@ -30,7 +29,6 @@ export function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
 
-  const [role, setRole] = useState<UserRole>("patient");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -84,10 +82,10 @@ export function RegisterPage() {
         full_name: fullName.trim(),
         email: email.trim().toLowerCase(),
         password,
-        role,
+        role: "doctor",
         accepted_terms: acceptedTerms,
       });
-      navigate(user.role === "doctor" ? "/doctor" : "/patient", { replace: true });
+      navigate(user.role === "doctor" ? "/doctor" : "/start", { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setFormError(err.message);
@@ -106,89 +104,48 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-surface-page text-ink-900">
-      <Navbar
-        actions={
-          <Link to="/login">
-            <Button variant="ghost" size="sm">
-              Sign in
-            </Button>
-          </Link>
-        }
-      />
+    <AuthSplitLayout
+      navAction={
+        <Link to="/login">
+          <Button variant="ghost" size="sm">
+            Sign in
+          </Button>
+        </Link>
+      }
+    >
+      <Card className="shadow-md">
+        <CardBody className="space-y-6 p-6 sm:p-8">
+          <div className="space-y-1">
+            <h1 className="font-display text-h2 font-bold text-ink-900">
+              Create a Doctor Account
+            </h1>
+            <p className="text-small text-ink-600">
+              Patients do not need an account or password. Doctors register here to review patient intakes.
+            </p>
+          </div>
 
-      <PageContainer maxWidth="md" className="py-10 sm:py-12">
-        <Card>
-          <CardBody className="space-y-6 p-6 sm:p-8">
-            <div className="space-y-1">
-              <h1 className="text-h2 font-bold text-ink-900">Create your SunoCare AI account</h1>
-              <p className="text-small text-ink-600">
-                Choose whether you are registering as a patient or a doctor.
-              </p>
+          {formError && (
+            <Alert variant="danger" title="Registration failed">
+              {formError}
+            </Alert>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate className="space-y-5">
+            <div className="flex items-start gap-3 rounded-xl border border-brand-200 bg-brand-50/70 p-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700">
+                <Stethoscope className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-small font-semibold text-ink-900">Doctor account</p>
+                <p className="mt-0.5 text-caption text-ink-600">
+                  Review patient intake summaries, edit notes, and reply in their language.
+                </p>
+              </div>
             </div>
 
-            {formError && (
-              <Alert variant="danger" title="Registration failed">
-                {formError}
-              </Alert>
-            )}
-
-            <form onSubmit={handleSubmit} noValidate className="space-y-5">
-              {/* Role chooser */}
-              <fieldset className="space-y-2">
-                <legend className="text-small font-medium text-ink-800">Account role</legend>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => setRole("patient")}
-                    aria-pressed={role === "patient"}
-                    className={clsx(
-                      "flex items-start gap-3 rounded-xl border p-4 text-left transition-colors cursor-pointer",
-                      role === "patient"
-                        ? "border-brand-600 bg-brand-50/70 ring-1 ring-brand-600"
-                        : "border-ink-200 bg-white hover:border-ink-300"
-                    )}
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700">
-                      <User className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <p className="text-small font-semibold text-ink-900">Patient</p>
-                      <p className="mt-0.5 text-caption text-ink-600">
-                        Record symptoms in your language and review translated summaries.
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setRole("doctor")}
-                    aria-pressed={role === "doctor"}
-                    className={clsx(
-                      "flex items-start gap-3 rounded-xl border p-4 text-left transition-colors cursor-pointer",
-                      role === "doctor"
-                        ? "border-brand-600 bg-brand-50/70 ring-1 ring-brand-600"
-                        : "border-ink-200 bg-white hover:border-ink-300"
-                    )}
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700">
-                      <Stethoscope className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <p className="text-small font-semibold text-ink-900">Doctor</p>
-                      <p className="mt-0.5 text-caption text-ink-600">
-                        Review patient intake summaries, edit notes, and reply.
-                      </p>
-                    </div>
-                  </button>
-                </div>
-
-                {role === "doctor" && (
-                  <Alert variant="warning">
-                    Prototype: doctor accounts are not identity-verified
-                  </Alert>
-                )}
-              </fieldset>
+            <Alert variant="warning">
+              Prototype: doctor accounts are not identity-verified
+            </Alert>
 
               <Input
                 label="Full name"
@@ -298,7 +255,6 @@ export function RegisterPage() {
             </p>
           </CardBody>
         </Card>
-      </PageContainer>
-    </div>
+    </AuthSplitLayout>
   );
 }

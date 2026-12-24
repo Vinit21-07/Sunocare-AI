@@ -46,7 +46,7 @@ def authenticate_user(db: Session, email: str, password: str) -> User:
         verify_password(password, DUMMY_PASSWORD_HASH)
         raise InvalidCredentialsError("Incorrect email or password")
 
-    if not user.is_active:
+    if not user.is_active or user.is_guest or not user.password_hash:
         verify_password(password, DUMMY_PASSWORD_HASH)
         raise InvalidCredentialsError("Incorrect email or password")
 

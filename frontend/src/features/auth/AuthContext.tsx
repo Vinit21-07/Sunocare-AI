@@ -6,6 +6,7 @@ import {
   loginAccount,
   type LoginPayload,
   logoutAccount,
+  logoutAllAccounts,
   registerAccount,
   type RegisterPayload,
 } from "../../lib/api";
@@ -16,6 +17,8 @@ export interface AuthContextValue {
   login: (payload: LoginPayload) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -55,6 +58,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.setQueryData(AUTH_QUERY_KEY, null);
   }, [queryClient]);
 
+  const logoutAll = useCallback(async (): Promise<void> => {
+    await logoutAllAccounts();
+    queryClient.setQueryData(AUTH_QUERY_KEY, null);
+  }, [queryClient]);
+
+  const refreshUser = useCallback(async (): Promise<void> => {
+    await queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEY });
+  }, [queryClient]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -63,6 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
+        logoutAll,
+        refreshUser,
       }}
     >
       {children}

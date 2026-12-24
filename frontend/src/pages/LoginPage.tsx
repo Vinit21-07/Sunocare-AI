@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
-import { Navbar, PageContainer } from "../components/layout";
+import { AuthSplitLayout } from "../components/auth/AuthSplitLayout";
 import { Alert, Button, Card, CardBody, Input } from "../components/ui";
 import { useAuth } from "../features/auth/AuthContext";
 import { ApiError } from "../lib/api";
@@ -53,22 +53,19 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-surface-page text-ink-900">
-      <Navbar
-        actions={
-          <Link to="/register">
-            <Button variant="primary" size="sm">
-              Get started
-            </Button>
-          </Link>
-        }
-      />
-
-      <PageContainer maxWidth="md" className="py-10 sm:py-16">
-        <Card>
-          <CardBody className="space-y-6 p-6 sm:p-8">
-            <div className="space-y-1">
-              <h1 className="text-h2 font-bold text-ink-900">Sign in to SunoCare AI</h1>
+    <AuthSplitLayout
+      navAction={
+        <Link to="/register">
+          <Button variant="primary" size="sm">
+            Get started
+          </Button>
+        </Link>
+      }
+    >
+      <Card className="shadow-md">
+        <CardBody className="space-y-6 p-6 sm:p-8">
+          <div className="space-y-1">
+            <h1 className="font-display text-h2 font-bold text-ink-900">Sign in to SunoCare AI</h1>
               <p className="text-small text-ink-600">
                 Enter your email and password to access your workspace.
               </p>
@@ -128,7 +125,6 @@ export function LoginPage() {
             </p>
           </CardBody>
         </Card>
-      </PageContainer>
-    </div>
+    </AuthSplitLayout>
   );
 }

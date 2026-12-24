@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, String, func
+from sqlalchemy import Boolean, DateTime, Enum, Integer, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,7 +17,7 @@ class UserRole(str, enum.Enum):
 
 
 class User(Base):
-    """User account model for patients and doctors."""
+    """User account model for doctor accounts and ephemeral guest patient sessions."""
 
     __tablename__ = "users"
 
@@ -26,15 +26,15 @@ class User(Base):
         primary_key=True,
         default=uuid.uuid4,
     )
-    email: Mapped[str] = mapped_column(
+    email: Mapped[str | None] = mapped_column(
         String(255),
         unique=True,
-        nullable=False,
+        nullable=True,
         index=True,
     )
-    password_hash: Mapped[str] = mapped_column(
+    password_hash: Mapped[str | None] = mapped_column(
         String(255),
-        nullable=False,
+        nullable=True,
     )
     full_name: Mapped[str] = mapped_column(
         String(100),
@@ -52,6 +52,30 @@ class User(Base):
         Boolean,
         default=True,
         server_default="true",
+        nullable=False,
+    )
+    is_guest: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False,
+    )
+    guest_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True,
+    )
+    access_code: Mapped[str | None] = mapped_column(
+        String(8),
+        unique=True,
+        nullable=True,
+        index=True,
+    )
+    speaking_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    token_version: Mapped[int] = mapped_column(
+        Integer,
+        default=1,
+        server_default="1",
         nullable=False,
     )
     terms_accepted_at: Mapped[datetime] = mapped_column(

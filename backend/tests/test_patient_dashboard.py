@@ -8,6 +8,12 @@ from app.models.consultation import Consultation, ConsultationStatus
 
 
 def _register(client: TestClient, email: str, role: str, full_name: str = "Test User") -> str:
+    if role == "patient":
+        res = client.post("/api/guest/start", json={})
+        assert res.status_code == 201
+        me = client.get("/api/auth/me")
+        assert me.status_code == 200
+        return str(me.json()["id"])
     res = client.post(
         "/api/auth/register",
         json={
@@ -39,7 +45,7 @@ def test_new_patient_gets_zero_counts_and_empty_list(client: TestClient) -> None
     assert res.status_code == 200
 
     body = res.json()
-    assert body["user"]["full_name"] == "Aarav Kulkarni"
+    assert body["user"]["full_name"] == "Guest Patient"
     assert body["counts"] == {"total": 0, "draft": 0, "submitted": 0, "reviewed": 0}
     assert body["recent_consultations"] == []
 

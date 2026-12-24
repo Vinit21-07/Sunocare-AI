@@ -22,6 +22,9 @@ const mockLanguages: api.LanguageItem[] = [
     script: "Devanagari",
     status: "in_development",
     selectable: true,
+    cap_stt: true,
+    cap_translate: true,
+    cap_tts: true,
   },
   {
     code: "hi-IN",
@@ -30,6 +33,9 @@ const mockLanguages: api.LanguageItem[] = [
     script: "Devanagari",
     status: "in_development",
     selectable: true,
+    cap_stt: true,
+    cap_translate: true,
+    cap_tts: true,
   },
   {
     code: "en-IN",
@@ -38,6 +44,9 @@ const mockLanguages: api.LanguageItem[] = [
     script: "Latin",
     status: "in_development",
     selectable: true,
+    cap_stt: true,
+    cap_translate: true,
+    cap_tts: true,
   },
   {
     code: "ta-IN",
@@ -46,6 +55,9 @@ const mockLanguages: api.LanguageItem[] = [
     script: "Tamil",
     status: "planned",
     selectable: false,
+    cap_stt: false,
+    cap_translate: false,
+    cap_tts: false,
   },
 ];
 

@@ -1,12 +1,15 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import login_rate_limiter
-from app.core.security import create_access_token
+from app.core.security import set_auth_cookie
 from app.db.session import get_db
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.auth import LoginRequest, RegisterRequest, UserResponse
 from app.services.auth_service import (
     DuplicateEmailError,
@@ -18,16 +21,24 @@ from app.services.auth_service import (
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _set_session_cookie(response: Response, user: User, settings: Settings) -> None:
-    token = create_access_token(user.id, user.role.value, settings)
-    response.set_cookie(
-        key=settings.COOKIE_NAME,
-        value=token,
-        httponly=True,
-        samesite="lax",
-        secure=settings.COOKIE_SECURE,
-        path="/",
-        max_age=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+class SpeakingLanguageRequest(BaseModel):
+    language: Literal["en-IN", "hi-IN", "mr-IN"]
+
+
+def _set_session_cookie(
+    response: Response,
+    user: User,
+    settings: Settings,
+    *,
+    remember: bool = False,
+) -> None:
+    set_auth_cookie(
+        response,
+        user.id,
+        user.role.value,
+        settings,
+        token_version=user.token_version,
+        remember=remember,
     )
 
 
@@ -90,7 +101,7 @@ def login(
         ) from None
 
     login_rate_limiter.reset(payload.email, ip_address)
-    _set_session_cookie(response, user, settings)
+    _set_session_cookie(response, user, settings, remember=payload.remember)
     return UserResponse.model_validate(user)
 
 
@@ -110,7 +121,43 @@ def logout(
     return {"detail": "Signed out"}
 
 
+@router.post("/logout-all")
+def logout_all(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, str]:
+    """Invalidate all existing sessions for the current user by bumping token_version."""
+    current_user.token_version += 1
+    db.add(current_user)
+    db.commit()
+    response.delete_cookie(
+        key=settings.COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.COOKIE_SECURE,
+    )
+    return {"detail": "Signed out everywhere"}
+
+
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_current_user)) -> UserResponse:
     """Return the currently authenticated user."""
     return UserResponse.model_validate(current_user)
+
+
+@router.put("/speaking-language")
+def update_speaking_language(
+    payload: SpeakingLanguageRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Remember a doctor's selected dictation language."""
+    if current_user.role != UserRole.DOCTOR:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Doctor account required.")
+    current_user.speaking_language = payload.language
+    db.add(current_user)
+    db.commit()
+    return {"speaking_language": payload.language}

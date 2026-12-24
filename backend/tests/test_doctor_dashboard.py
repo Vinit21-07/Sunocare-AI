@@ -8,6 +8,12 @@ from app.models.consultation import Consultation, ConsultationStatus
 
 
 def _register(client: TestClient, email: str, role: str, full_name: str) -> uuid.UUID:
+    if role == "patient":
+        res = client.post("/api/guest/start", json={})
+        assert res.status_code == 201
+        me = client.get("/api/auth/me")
+        assert me.status_code == 200
+        return uuid.UUID(me.json()["id"])
     res = client.post(
         "/api/auth/register",
         json={
@@ -52,7 +58,14 @@ def test_new_doctor_gets_zero_counts_empty_lists_and_14_zero_days(client: TestCl
 
     body = res.json()
     assert body["user"]["full_name"] == "Dr. Priya Deshmukh"
-    assert body["counts"] == {"awaiting_review": 0, "reviewed": 0, "patients": 0}
+    assert body["counts"] == {
+        "open": 0,
+        "mine": 0,
+        "awaiting_review": 0,
+        "reviewed": 0,
+        "replied": 0,
+        "patients": 0,
+    }
     assert body["queue"] == []
     assert body["recent_reviewed"] == []
     assert len(body["activity"]) == 14
@@ -128,19 +141,26 @@ def test_doctor_dashboard_isolation_order_activity_and_privacy(
     assert res.status_code == 200
     body = res.json()
 
-    assert body["counts"] == {"awaiting_review": 2, "reviewed": 1, "patients": 2}
+    assert body["counts"] == {
+        "open": 0,
+        "mine": 3,
+        "awaiting_review": 2,
+        "reviewed": 1,
+        "replied": 0,
+        "patients": 2,
+    }
 
     queue = body["queue"]
     assert len(queue) == 2
     assert queue[0]["id"] == str(older_submitted.id)
-    assert queue[0]["patient_name"] == "Meera Joshi"
+    assert queue[0]["patient_name"] == "Guest Patient"
     assert queue[1]["id"] == str(newer_submitted.id)
-    assert queue[1]["patient_name"] == "Rohan Patil"
+    assert queue[1]["patient_name"] == "Guest Patient"
 
     recent_reviewed = body["recent_reviewed"]
     assert len(recent_reviewed) == 1
     assert recent_reviewed[0]["id"] == str(reviewed_c.id)
-    assert recent_reviewed[0]["patient_name"] == "Meera Joshi"
+    assert recent_reviewed[0]["patient_name"] == "Guest Patient"
 
     activity_map = {item["date"]: item["submitted_count"] for item in body["activity"]}
     assert activity_map[three_days_ago_utc.date().isoformat()] == 1

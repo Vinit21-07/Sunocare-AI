@@ -16,6 +16,7 @@ export interface AppShellProps {
   userName: string;
   userRole: string;
   onSignOut: () => void | Promise<void>;
+  onSignOutEverywhere?: () => void | Promise<void>;
   children: ReactNode;
 }
 
@@ -25,6 +26,7 @@ export function AppShell({
   userName,
   userRole,
   onSignOut,
+  onSignOutEverywhere,
   children,
 }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -71,10 +73,10 @@ export function AppShell({
             }}
             className="inline-flex items-center gap-2.5 text-ink-900 hover:text-brand-700 transition-colors"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white shadow-xs">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-600 to-accent-600 text-white shadow-xs">
               <Stethoscope className="h-4 w-4" aria-hidden="true" />
             </span>
-            <span className="text-body font-bold tracking-tight">SunoCare AI</span>
+            <span className="font-display text-body font-bold tracking-tight">SunoCare AI</span>
           </Link>
 
           {isMobile && (
@@ -103,12 +105,18 @@ export function AppShell({
                   if (isMobile) setDrawerOpen(false);
                 }}
                 className={clsx(
-                  "flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-small font-medium transition-colors duration-150",
+                  "relative flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2 text-small font-medium transition-colors duration-150",
                   isActive
-                    ? "bg-brand-50 text-brand-700"
-                    : "text-ink-700 hover:bg-ink-100 hover:text-ink-900"
+                    ? "bg-brand-50 text-brand-700 shadow-xs"
+                    : "text-ink-700 hover:bg-ink-100/80 hover:text-ink-900"
                 )}
               >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-600"
+                  />
+                )}
                 <Icon
                   className={clsx("h-5 w-5 shrink-0", isActive ? "text-brand-600" : "text-ink-500")}
                   aria-hidden="true"
@@ -170,22 +178,50 @@ export function AppShell({
 
       {/* Main content area */}
       <div className="flex min-h-screen flex-col lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-ink-200/80 bg-white/95 px-4 backdrop-blur-sm sm:px-6 lg:px-8">
-          <button
-            ref={menuButtonRef}
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-expanded={drawerOpen}
-            aria-label="Open navigation menu"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-ink-700 hover:bg-ink-100 lg:hidden cursor-pointer"
-          >
-            <Menu className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <p className="text-h4 font-semibold text-ink-900 truncate">{pageTitle}</p>
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-ink-200/80 bg-white/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              ref={menuButtonRef}
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-expanded={drawerOpen}
+              aria-label="Open navigation menu"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-ink-700 hover:bg-ink-100 lg:hidden cursor-pointer"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-caption font-medium capitalize text-ink-500">
+                {userRole} workspace
+              </p>
+              <p className="font-display text-h4 font-bold text-ink-900 truncate">{pageTitle}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <p className="hidden sm:block shrink-0 text-caption font-medium text-ink-500">
+              {new Date().toLocaleDateString("en-IN", {
+                timeZone: "Asia/Kolkata",
+                weekday: "short",
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+              })}
+            </p>
+            {onSignOutEverywhere && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void onSignOutEverywhere()}
+              >
+                Sign out everywhere
+              </Button>
+            )}
+          </div>
         </header>
 
-        <main id="app-main-content" className="flex-1 p-4 sm:p-6 lg:p-8">
-          <div className="mx-auto w-full max-w-5xl">{children}</div>
+        <main id="app-main-content" className="flex-1 bg-page-mesh p-4 sm:p-6 lg:p-8">
+          <div className="mx-auto w-full max-w-5xl animate-page-enter">{children}</div>
         </main>
       </div>
     </div>

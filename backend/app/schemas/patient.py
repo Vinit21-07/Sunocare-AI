@@ -46,7 +46,7 @@ class PatientProfileResponse(BaseModel):
     """Response payload for GET /api/patient/profile and PUT /api/patient/profile."""
 
     full_name: str
-    email: str
+    email: str | None
     preferred_language: str | None
     date_of_birth: date | None
     profile_complete: bool

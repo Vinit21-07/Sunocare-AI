@@ -84,7 +84,7 @@ export function DesignSystemPage() {
           <Badge variant="info">Developer Reference Only</Badge>
           <Badge variant="neutral">Not a Product Screen</Badge>
         </div>
-        <h1 className="mt-3 text-display font-bold tracking-tight text-ink-900">
+        <h1 className="mt-3 font-display text-display font-extrabold tracking-tight text-ink-900">
           SunoCare AI Design System
         </h1>
         <p className="mt-2 max-w-2xl text-body text-ink-600">

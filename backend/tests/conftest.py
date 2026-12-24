@@ -10,7 +10,16 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
-from app.core.rate_limit import login_rate_limiter
+from app.core.rate_limit import (
+    guest_resume_rate_limiter,
+    guest_start_rate_limiter,
+    login_rate_limiter,
+    file_upload_rate_limiter,
+    reply_file_rate_limiter,
+    stt_rate_limiter,
+    translate_rate_limiter,
+    tts_rate_limiter,
+)
 from app.db.session import get_db
 from app.main import app
 
@@ -70,6 +79,13 @@ def db_session(test_engine) -> Generator[Session, None, None]:
 def client(db_session: Session) -> Generator[TestClient, None, None]:
     """Provide a FastAPI TestClient wired to sunocare_test with clean rate limits."""
     login_rate_limiter.clear_all()
+    stt_rate_limiter.clear_all()
+    translate_rate_limiter.clear_all()
+    tts_rate_limiter.clear_all()
+    guest_start_rate_limiter.clear_all()
+    guest_resume_rate_limiter.clear_all()
+    file_upload_rate_limiter.clear_all()
+    reply_file_rate_limiter.clear_all()
 
     def _override_get_db() -> Generator[Session, None, None]:
         yield db_session
@@ -79,3 +95,10 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
         yield test_client
     app.dependency_overrides.clear()
     login_rate_limiter.clear_all()
+    stt_rate_limiter.clear_all()
+    translate_rate_limiter.clear_all()
+    tts_rate_limiter.clear_all()
+    guest_start_rate_limiter.clear_all()
+    guest_resume_rate_limiter.clear_all()
+    file_upload_rate_limiter.clear_all()
+    reply_file_rate_limiter.clear_all()

@@ -1,4 +1,4 @@
-import { LayoutDashboard, Mic, User } from "lucide-react";
+import { Languages, LayoutDashboard, Mic, User } from "lucide-react";
 import { type AppShellNavItem } from "../components/layout/AppShell";
 
 export const patientNavItems: AppShellNavItem[] = [
@@ -8,9 +8,14 @@ export const patientNavItems: AppShellNavItem[] = [
     icon: LayoutDashboard,
   },
   {
-    label: "Microphone check",
-    to: "/patient/microphone-test",
+    label: "Voice check",
+    to: "/patient/voice-check",
     icon: Mic,
+  },
+  {
+    label: "Translation check",
+    to: "/patient/translation-check",
+    icon: Languages,
   },
   {
     label: "Profile",

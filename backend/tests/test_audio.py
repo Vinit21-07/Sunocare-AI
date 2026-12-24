@@ -13,6 +13,10 @@ from app.main import app
 
 
 def _register(client: TestClient, email: str, role: str) -> None:
+    if role == "patient":
+        res = client.post("/api/guest/start", json={})
+        assert res.status_code == 201
+        return
     res = client.post(
         "/api/auth/register",
         json={

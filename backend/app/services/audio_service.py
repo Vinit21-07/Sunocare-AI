@@ -3,6 +3,8 @@ import os
 import re
 import subprocess
 import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -224,8 +226,15 @@ def _normalize_and_measure_volume(
     return wav_size, round(mean_db, 2), round(max_db, 2)
 
 
-async def check_uploaded_audio(upload: UploadFile, settings: Settings) -> AudioCheckResult:
-    """Validate, normalise, and measure an uploaded audio file in temporary storage only."""
+@asynccontextmanager
+async def normalized_audio_temp_file(
+    upload: UploadFile,
+    settings: Settings,
+    *,
+    max_seconds: int | None = None,
+) -> AsyncIterator[tuple[Path, AudioCheckResult]]:
+    """Validate and normalise an upload to a temporary 16 kHz mono WAV, always deleting temp files."""
+    limit_seconds = settings.audio_segment_max_seconds if max_seconds is None else max_seconds
     fd_in, raw_in_path = tempfile.mkstemp(prefix="sunocare_in_")
     fd_out, raw_out_path = tempfile.mkstemp(prefix="sunocare_out_", suffix=".wav")
     os.close(fd_in)
@@ -242,7 +251,7 @@ async def check_uploaded_audio(upload: UploadFile, settings: Settings) -> AudioC
         )
         duration, original_format = _probe_audio(
             in_path,
-            max_seconds=settings.AUDIO_MAX_SECONDS,
+            max_seconds=limit_seconds,
         )
         wav_size, mean_db, max_db = _normalize_and_measure_volume(in_path, out_path)
 
@@ -258,21 +267,21 @@ async def check_uploaded_audio(upload: UploadFile, settings: Settings) -> AudioC
                         "errors": [{"field": "audio", "message": "Audio duration is invalid."}],
                     },
                 )
-            if duration > settings.AUDIO_MAX_SECONDS:
+            if duration > limit_seconds:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail={
-                        "detail": f"Audio recording exceeds the maximum duration of {settings.AUDIO_MAX_SECONDS} seconds.",
+                        "detail": f"Audio recording exceeds the maximum duration of {limit_seconds} seconds.",
                         "errors": [
                             {
                                 "field": "audio",
-                                "message": f"Recording must be {settings.AUDIO_MAX_SECONDS} seconds or shorter.",
+                                "message": f"Recording must be {limit_seconds} seconds or shorter.",
                             }
                         ],
                     },
                 )
 
-        return AudioCheckResult(
+        result = AudioCheckResult(
             duration_seconds=duration,
             original_format=original_format,
             original_size_bytes=original_size,
@@ -286,6 +295,7 @@ async def check_uploaded_audio(upload: UploadFile, settings: Settings) -> AudioC
             mean_volume_db=mean_db,
             max_volume_db=max_db,
         )
+        yield out_path, result
     finally:
         for temp_file in (in_path, out_path):
             try:
@@ -293,3 +303,9 @@ async def check_uploaded_audio(upload: UploadFile, settings: Settings) -> AudioC
                     temp_file.unlink()
             except OSError:
                 pass
+
+
+async def check_uploaded_audio(upload: UploadFile, settings: Settings) -> AudioCheckResult:
+    """Validate, normalise, and measure an uploaded audio file in temporary storage only."""
+    async with normalized_audio_temp_file(upload, settings) as (_wav_path, result):
+        return result

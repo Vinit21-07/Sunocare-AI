@@ -1,12 +1,17 @@
+from datetime import datetime, timezone
 import uuid
 from collections.abc import Callable
 
 import jwt
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.security import decode_access_token
+from app.core.security import (
+    SLIDING_RENEWAL_AGE_SECONDS,
+    decode_access_token,
+    set_auth_cookie,
+)
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.services.auth_service import get_user_by_id
@@ -14,6 +19,7 @@ from app.services.auth_service import get_user_by_id
 
 def get_current_user(
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> User:
@@ -40,6 +46,36 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired session",
         )
+
+    token_tv = payload.get("tv")
+    if token_tv is not None and int(token_tv) != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired session",
+        )
+
+    if user.is_guest and user.guest_expires_at and user.guest_expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired session",
+        )
+
+    # Sliding renewal for remembered sessions older than 24 hours
+    if payload.get("rem") is True and payload.get("iat") is not None:
+        try:
+            iat_ts = float(payload["iat"])
+            age_seconds = datetime.now(timezone.utc).timestamp() - iat_ts
+            if age_seconds >= SLIDING_RENEWAL_AGE_SECONDS:
+                set_auth_cookie(
+                    response,
+                    user.id,
+                    user.role.value,
+                    settings,
+                    token_version=user.token_version,
+                    remember=True,
+                )
+        except (TypeError, ValueError):
+            pass
 
     return user
 

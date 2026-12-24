@@ -13,18 +13,22 @@
 - **Implemented API endpoints:**
   - `GET /api/health` — system & database health check
   - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
-  - `GET /api/languages` (authenticated) — returns all 23 languages from `backend/app/core/languages.py`
+  - `GET /api/languages` (public — no personal data) — returns all 23 languages from `backend/app/core/languages.py`
   - `GET /api/patient/profile`, `PUT /api/patient/profile` (patient role required) — read/update current patient's name, preferred language, and optional date of birth
   - `GET /api/patient/dashboard` (patient role required) — returns `{user: {full_name}, profile_complete, preferred_language, counts: {total, draft, submitted, reviewed}, recent_consultations: [...]}` scoped strictly to the signed-in patient
   - `GET /api/doctor/dashboard` (doctor role required) — returns `{user: {full_name}, counts: {awaiting_review, reviewed, patients}, queue: [...], recent_reviewed: [...], activity: [...]}` scoped strictly to `doctor_id == current_user.id`, excluding `draft` consultations, and never exposing patient email or account fields
   - `POST /api/audio/check` (patient role required) — streams multipart audio upload into a temporary file, probes with `ffprobe`, normalises to 16 kHz mono 16-bit PCM WAV with `ffmpeg` + `volumedetect`, returns metadata (`duration_seconds`, `too_quiet`, `mean_volume_db`, etc.), and **always deletes temporary files without persisting audio**
+  - `GET /api/audio/limits` (patient role required) — returns `{max_seconds, max_bytes}`
+  - `GET /api/ai/status` (authenticated) — returns `{stt: {available, provider, model}}`
+  - `POST /api/audio/transcribe` (patient role required) — validates/normalises audio in temporary storage, calls `SpeechToTextProvider.transcribe()` using the patient's `preferred_language`, returns `{transcript, empty, language_code, provider, model, request_id, duration_seconds, ai_generated: true}`, and always deletes temp files
+- **Public Website Routes (lazy-loaded via `React.lazy`):** `/`, `/how-it-works`, `/for-patients`, `/for-doctors`, `/languages`, `/safety`, `/roadmap`, `/faq`, `/about`, `/credits`, plus `/status` and `*` (404).
 - **Containerization (planned):** Docker Compose orchestrating frontend, backend, and PostgreSQL services
 
 ## 2. AI Provider Interfaces (Planned)
 
 All AI capabilities sit behind backend provider interfaces in `backend/app/providers/` so implementations can be swapped independently:
 
-- **`stt`** (Speech-to-Text) — planned
+- **`stt`** (Speech-to-Text) — implemented in Step 10 (`backend/app/providers/stt/base.py`, `SarvamSTTProvider`, `get_stt_provider` factory)
 - **`translate`** (Translation) — planned
 - **`tts`** (Text-to-Speech) — planned
 - **`llm`** (Structured symptom extraction) — planned

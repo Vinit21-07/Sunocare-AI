@@ -37,6 +37,15 @@ class RegisterRequest(BaseModel):
             raise ValueError("Password must contain at least one letter and one number.")
         return value
 
+    @field_validator("role")
+    @classmethod
+    def validate_doctor_only_registration(cls, value: UserRole) -> UserRole:
+        if value != UserRole.DOCTOR:
+            raise ValueError(
+                "Patients do not need an account. Use the guest flow to describe your symptoms."
+            )
+        return value
+
     @field_validator("accepted_terms")
     @classmethod
     def validate_terms(cls, value: bool) -> bool:
@@ -50,6 +59,7 @@ class LoginRequest(BaseModel):
 
     email: EmailStr
     password: str
+    remember: bool = True
 
     @field_validator("email")
     @classmethod
@@ -64,5 +74,7 @@ class UserResponse(BaseModel):
 
     id: uuid.UUID
     full_name: str
-    email: str
+    email: str | None = None
     role: UserRole
+    is_guest: bool = False
+    access_code: str | None = None

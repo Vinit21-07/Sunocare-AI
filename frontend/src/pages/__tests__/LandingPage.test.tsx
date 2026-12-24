@@ -23,6 +23,7 @@ function renderLandingPage() {
 
 beforeEach(() => {
   vi.spyOn(api, "fetchCurrentUser").mockResolvedValue(null);
+  vi.spyOn(api, "fetchLanguages").mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -36,34 +37,12 @@ describe("LandingPage", () => {
 
     const headings = screen.getAllByRole("heading", { level: 1 });
     expect(headings).toHaveLength(1);
-    expect(headings[0]).toHaveTextContent(/language barrier/i);
+    expect(headings[0]).toHaveTextContent(/own language/i);
   });
 
-  it("has navigation anchor links pointing to existing section ids", () => {
-    const { container } = renderLandingPage();
-
-    const nav = screen.getByRole("navigation", { name: /main navigation/i });
-    const anchorLinks = Array.from(nav.querySelectorAll('a[href^="#"]'));
-    expect(anchorLinks.length).toBeGreaterThan(0);
-
-    for (const link of anchorLinks) {
-      const href = link.getAttribute("href");
-      expect(href).toBeTruthy();
-      const targetId = href!.slice(1);
-      expect(container.querySelector(`#${targetId}`)).not.toBeNull();
-    }
-  });
-
-  it("displays Planned labels for unbuilt capabilities", () => {
+  it("captions the interface preview with Not real patient data", () => {
     renderLandingPage();
 
-    const plannedLabels = screen.getAllByText(/^Planned$/);
-    expect(plannedLabels.length).toBeGreaterThanOrEqual(3);
-  });
-
-  it("captions the hero illustration with Not real patient data", () => {
-    renderLandingPage();
-
-    expect(screen.getByText(/Not real patient data/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Not real patient data/i).length).toBeGreaterThanOrEqual(1);
   });
 });

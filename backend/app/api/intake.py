@@ -1,0 +1,269 @@
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_role
+from app.core.rate_limit import file_upload_rate_limiter
+from app.db.session import get_db
+from app.models.user import User, UserRole
+from app.models.consultation import Consultation, ConsultationStatus
+from app.models.consultation_file import ConsultationFile
+from app.schemas.intake import (
+    FIXED_REPLY_NOTICE,
+    ConsultationFileMeta,
+    DoctorQuestionItem,
+    IntakeConsultationResponse,
+    IntakeDraftRequest,
+    IntakeStatusResponse,
+    PatientReplyResponse,
+    QuestionAnswerRequest,
+)
+from app.schemas.intake_details import IntakeDetailsPatchRequest
+from app.services.file_service import delete_consultation_file, upload_consultation_file, upload_patient_voice
+from app.services.intake_service import (
+    answer_doctor_question,
+    get_latest_intake_status,
+    get_or_create_open_draft,
+    list_patient_files,
+    list_patient_questions,
+    merge_intake_details,
+    submit_intake_draft,
+    upsert_intake_draft,
+)
+
+router = APIRouter(prefix="/intake", tags=["intake"])
+
+
+@router.post("/draft", response_model=IntakeConsultationResponse)
+def save_intake_draft(
+    payload: IntakeDraftRequest,
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> IntakeConsultationResponse:
+    """Create or update the guest patient's open consultation draft."""
+    draft = upsert_intake_draft(db, current_user, payload)
+    return IntakeConsultationResponse.model_validate(draft)
+
+
+@router.put("/details", response_model=IntakeConsultationResponse)
+def patch_intake_details(
+    payload: IntakeDetailsPatchRequest,
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> IntakeConsultationResponse:
+    """Merge one or more clinical intake sections into the open draft."""
+    draft = merge_intake_details(db, current_user, payload)
+    return IntakeConsultationResponse.model_validate(draft)
+
+
+@router.post("/files", response_model=ConsultationFileMeta, status_code=status.HTTP_201_CREATED)
+async def upload_intake_file(
+    file: UploadFile = File(...),
+    kind: str = Form(...),
+    doc_date_text: str | None = Form(default=None),
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> ConsultationFileMeta:
+    """Upload and sanitize a report or photo into PostgreSQL for the open draft."""
+    if not file_upload_rate_limiter.allow(str(current_user.id)):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Upload limit reached. Please wait before uploading more files.",
+        )
+    draft = get_or_create_open_draft(db, current_user)
+    record = await upload_consultation_file(db, current_user, draft, file, kind, doc_date_text)
+    return ConsultationFileMeta.model_validate(record)
+
+
+@router.post("/audio", response_model=ConsultationFileMeta, status_code=status.HTTP_201_CREATED)
+async def upload_consented_patient_audio(
+    audio: UploadFile = File(...),
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> ConsultationFileMeta:
+    """Store the full patient recording only when the patient explicitly consented."""
+    if not file_upload_rate_limiter.allow(str(current_user.id)):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Upload limit reached. Please wait before uploading more files.",
+        )
+    draft = get_or_create_open_draft(db, current_user)
+    record = await upload_patient_voice(db, current_user, draft, audio)
+    return ConsultationFileMeta.model_validate(record)
+
+
+@router.get("/files", response_model=list[ConsultationFileMeta])
+def get_intake_files(
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> list[ConsultationFileMeta]:
+    """List files attached to the patient's open draft."""
+    return [ConsultationFileMeta.model_validate(f) for f in list_patient_files(db, current_user)]
+
+
+@router.delete("/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_intake_file(
+    file_id: uuid.UUID,
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> None:
+    """Remove an uploaded file from the patient's open draft."""
+    delete_consultation_file(db, current_user, file_id)
+
+
+@router.post("/submit", response_model=IntakeConsultationResponse)
+def submit_intake(
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> IntakeConsultationResponse:
+    """Submit the patient's open consultation draft to the doctor queue."""
+    submitted = submit_intake_draft(db, current_user)
+    return IntakeConsultationResponse.model_validate(submitted)
+
+
+@router.get("/status", response_model=IntakeStatusResponse)
+def intake_status(
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> IntakeStatusResponse:
+    """Return the signed-in patient's consultation status, questions, and any doctor reply."""
+    latest = get_latest_intake_status(db, current_user)
+    if latest is None:
+        return IntakeStatusResponse(
+            id=None,
+            status=None,
+            access_code=current_user.access_code,
+            patient_language=None,
+            submitted_at=None,
+            claimed_at=None,
+            doctor_advice_level=None,
+            doctor_followup_text=None,
+            doctor_reply_text=None,
+            doctor_reply_translated=None,
+            doctor_reply_lang=None,
+            doctor_reply_notice=FIXED_REPLY_NOTICE,
+            replied_at=None,
+            questions=[],
+        )
+    questions = [
+        DoctorQuestionItem.model_validate(q)
+        for q in list_patient_questions(db, current_user, latest.id)
+    ]
+    return IntakeStatusResponse(
+        id=latest.id,
+        status=latest.status,
+        access_code=latest.access_code or current_user.access_code,
+        patient_language=latest.patient_language,
+        submitted_at=latest.submitted_at,
+        claimed_at=latest.claimed_at,
+        doctor_advice_level=latest.doctor_advice_level,
+        doctor_followup_text=latest.doctor_followup_text,
+        doctor_reply_text=latest.doctor_reply_text,
+        doctor_reply_translated=latest.doctor_reply_translated,
+        doctor_reply_lang=latest.doctor_reply_lang,
+        doctor_reply_notice=FIXED_REPLY_NOTICE,
+        replied_at=latest.replied_at,
+        reply_unseen=(latest.status == ConsultationStatus.REPLIED and latest.patient_reply_seen_at is None),
+        questions=questions,
+    )
+
+
+@router.get("/reply", response_model=PatientReplyResponse)
+def get_patient_reply(
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> PatientReplyResponse:
+    """Return the latest doctor's reply and sanitized reply-file metadata for this patient."""
+    consultation = db.scalar(
+        select(Consultation)
+        .where(
+            Consultation.patient_id == current_user.id,
+            Consultation.status == ConsultationStatus.REPLIED,
+        )
+        .order_by(Consultation.replied_at.desc().nulls_last(), Consultation.created_at.desc())
+        .limit(1)
+    )
+    if consultation is None:
+        return PatientReplyResponse()
+
+    if consultation.patient_reply_seen_at is None:
+        consultation.patient_reply_seen_at = datetime.now(timezone.utc)
+        db.commit()
+    files = db.scalars(
+        select(ConsultationFile)
+        .where(
+            ConsultationFile.consultation_id == consultation.id,
+            ConsultationFile.kind.in_(("rx_voice", "rx_image")),
+        )
+        .order_by(ConsultationFile.created_at.asc())
+    ).all()
+    return PatientReplyResponse(
+        text=consultation.doctor_reply_text,
+        text_language=consultation.doctor_reply_source_lang,
+        translated_text=consultation.doctor_reply_translated,
+        translated_language=consultation.doctor_reply_lang,
+        advice_level=consultation.doctor_advice_level,
+        followup_text=consultation.doctor_followup_text,
+        replied_at=consultation.replied_at,
+        files=[ConsultationFileMeta.model_validate(record) for record in files],
+    )
+
+
+@router.get("/reply-files/{file_id}")
+def get_patient_reply_file(
+    file_id: uuid.UUID,
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Stream a reply file only when it belongs to this patient's replied consultation."""
+    record = db.scalar(
+        select(ConsultationFile)
+        .join(Consultation, ConsultationFile.consultation_id == Consultation.id)
+        .where(
+            ConsultationFile.id == file_id,
+            Consultation.patient_id == current_user.id,
+            Consultation.status == ConsultationStatus.REPLIED,
+            ConsultationFile.kind.in_(("rx_voice", "rx_image")),
+        )
+    )
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reply file not found.")
+    return Response(
+        content=record.data,
+        media_type=record.mime,
+        headers={
+            "Content-Disposition": f'inline; filename="{record.filename_safe}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/questions", response_model=list[DoctorQuestionItem])
+def get_my_questions(
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> list[DoctorQuestionItem]:
+    """List follow-up questions asked by the doctor on the latest consultation."""
+    latest = get_latest_intake_status(db, current_user)
+    if latest is None:
+        return []
+    return [
+        DoctorQuestionItem.model_validate(q)
+        for q in list_patient_questions(db, current_user, latest.id)
+    ]
+
+
+@router.post("/questions/{question_id}/answer", response_model=DoctorQuestionItem)
+def answer_question(
+    question_id: uuid.UUID,
+    payload: QuestionAnswerRequest,
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> DoctorQuestionItem:
+    """Save the patient's answer to a doctor follow-up question."""
+    q = answer_doctor_question(db, current_user, question_id, payload.text)
+    return DoctorQuestionItem.model_validate(q)
