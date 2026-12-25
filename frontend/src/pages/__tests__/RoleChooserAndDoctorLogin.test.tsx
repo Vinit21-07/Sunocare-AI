@@ -44,8 +44,8 @@ afterEach(() => {
 });
 
 describe("RoleChooserPage & DoctorLoginPage", () => {
-  it("shows role chooser on first visit and redirects on later visits when sunocare_role is saved", async () => {
-    vi.spyOn(api, "startGuestSession").mockResolvedValue({
+  it("shows role chooser, starts at language choice, and redirects saved patients on later visits", async () => {
+    const startGuestSpy = vi.spyOn(api, "startGuestSession").mockResolvedValue({
       access_code: "ABCD2345",
       expires_at: "2026-12-27T10:00:00Z",
     });
@@ -53,7 +53,7 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
       "/",
       <Routes>
         <Route path="/" element={<RoleChooserPage />} />
-        <Route path="/patient" element={<div>Patient Dashboard Target</div>} />
+        <Route path="/start" element={<div>Patient Language Choice Target</div>} />
       </Routes>
     );
 
@@ -63,8 +63,8 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
     });
     expect(screen.getByRole("button", { name: /i am a doctor/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /i am a patient/i }));
-    await waitFor(() => expect(api.startGuestSession).toHaveBeenCalledOnce());
-    expect(await screen.findByText("Patient Dashboard Target")).toBeInTheDocument();
+    expect(await screen.findByText("Patient Language Choice Target")).toBeInTheDocument();
+    expect(startGuestSpy).not.toHaveBeenCalled();
     unmount();
 
     // Subsequent visit with saved patient role redirects immediately without showing chooser
@@ -95,7 +95,7 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
             </PublicLayout>
           }
         />
-        <Route path="/patient" element={<div>Guest Dashboard Target</div>} />
+        <Route path="/start" element={<div>Patient Language Choice Target</div>} />
       </Routes>
     );
 
@@ -103,7 +103,7 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
       expect(screen.getByRole("button", { name: "I am a patient" })).not.toBeDisabled();
     });
     fireEvent.click(screen.getByRole("button", { name: "I am a patient" }));
-    expect(await screen.findByText("Guest Dashboard Target")).toBeInTheDocument();
+    expect(await screen.findByText("Patient Language Choice Target")).toBeInTheDocument();
     expect(window.localStorage.getItem(ROLE_STORAGE_KEY)).toBe("patient");
   });
 
@@ -127,14 +127,14 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
             </PublicLayout>
           }
         />
-        <Route path="/patient" element={<div>Guest Dashboard Target</div>} />
+        <Route path="/start" element={<div>Patient Language Choice Target</div>} />
       </Routes>
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "I am a patient" }));
     expect(screen.getByText("You will be signed out as doctor on this browser.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Sign out and continue" }));
-    expect(await screen.findByText("Guest Dashboard Target")).toBeInTheDocument();
+    expect(await screen.findByText("Patient Language Choice Target")).toBeInTheDocument();
     expect(logoutSpy).toHaveBeenCalledOnce();
     expect(window.localStorage.getItem(ROLE_STORAGE_KEY)).toBe("patient");
   });
@@ -190,7 +190,7 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
       "/",
       <Routes>
         <Route path="/" element={<RoleChooserPage />} />
-        <Route path="/patient" element={<div>Guest Dashboard Target</div>} />
+        <Route path="/start" element={<div>Patient Language Choice Target</div>} />
       </Routes>
     );
 
@@ -199,9 +199,9 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
     expect(logoutSpy).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /sign out & continue as patient/i }));
-    expect(await screen.findByText("Guest Dashboard Target")).toBeInTheDocument();
+    expect(await screen.findByText("Patient Language Choice Target")).toBeInTheDocument();
     expect(logoutSpy).toHaveBeenCalledOnce();
-    expect(startGuestSpy).toHaveBeenCalledOnce();
+    expect(startGuestSpy).not.toHaveBeenCalled();
   });
 
   it("Switch role clears sunocare_role and returns to /", async () => {
@@ -246,6 +246,22 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
         "/doctor/login?next=%2Fdoctor%2Fconsultations%2Fcase-1%3Ftab%3Dreply"
       );
     });
+  });
+
+  it("keeps public patient routes out of the doctor login redirect", async () => {
+    window.localStorage.setItem(ROLE_STORAGE_KEY, "doctor");
+    renderApp(
+      "/start",
+      <Routes>
+        <Route path="/start" element={<CurrentPath />} />
+        <Route path="/doctor/login" element={<div>Doctor login target</div>} />
+      </Routes>
+    );
+
+    window.dispatchEvent(new Event(api.AUTH_UNAUTHORIZED_EVENT));
+
+    await waitFor(() => expect(screen.getByTestId("current-path")).toHaveTextContent("/start"));
+    expect(screen.queryByText("Doctor login target")).not.toBeInTheDocument();
   });
 
   it("shows doctor account actions and changes the password without ending this session", async () => {

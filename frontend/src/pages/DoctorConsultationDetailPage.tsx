@@ -5,11 +5,8 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
-  CheckCircle2,
-  ClipboardCheck,
   Copy,
   FileText,
-  HelpCircle,
   Image as ImageIcon,
   Languages,
   Phone,
@@ -28,7 +25,6 @@ import {
   CardBody,
   CardHeader,
   ErrorState,
-  Input,
   Modal,
   Skeleton,
   useToast,
@@ -36,23 +32,17 @@ import {
 import { doctorNavItems } from "../config/navigation";
 import { getSymptomLabel } from "../content/intakeTranslations";
 import { DictationButton } from "../features/audio/DictationButton";
-import { LongVoiceRecorder } from "../features/audio/LongVoiceRecorder";
-import { PrescriptionPad } from "../features/doctor/PrescriptionPad";
 import { useAuth } from "../features/auth/AuthContext";
 import {
   ApiError,
   type ConsultationStatus,
-  type ConsultationFileMeta,
-  askDoctorQuestion,
   claimConsultation,
   fetchAiStatus,
   fetchDoctorConsultationDetail,
   getDoctorFileUrl,
   replyToConsultation,
-  reviewConsultation,
   setDoctorSpeakingLanguage,
   translateText,
-  uploadDoctorReplyFile,
 } from "../lib/api";
 
 const statusVariant: Record<ConsultationStatus, BadgeVariant> = {
@@ -86,26 +76,19 @@ function formatIndiaDateTime(isoString: string | null): string {
 function renderExplicitStatus(status: string | null | undefined, positiveText?: string): string {
   if (status === "none") return "Patient said none";
   if (status === "not_sure") return "Patient not sure";
+  if (positiveText === "None") return "Patient said none";
+  if (positiveText === "Not sure") return "Patient not sure";
+  if (positiveText === "Yes; details not stated") return "Patient said yes; details not stated";
+  if (positiveText === "Taking medicines; details not stated") return "Patient said they are taking medicines; details not stated";
   if (positiveText) return positiveText;
   return "Not stated";
 }
 
-async function compressPrescriptionPhoto(file: File): Promise<Blob> {
-  if (file.type === "application/pdf") return file;
-  const image = await createImageBitmap(file);
-  const scale = Math.min(1, 1800 / Math.max(image.width, image.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Could not prepare the prescription image.");
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  image.close();
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
-  if (!blob) throw new Error("Could not compress the prescription image.");
-  return blob;
+function hasPatientAnswer(section?: Record<string, unknown> | null): boolean {
+  return Object.values(section ?? {}).some((value) => {
+    if (Array.isArray(value)) return value.length > 0;
+    return value !== null && value !== undefined && value !== "";
+  });
 }
 
 export function DoctorConsultationDetailPage() {
@@ -115,11 +98,7 @@ export function DoctorConsultationDetailPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const [doctorNote, setDoctorNote] = useState("");
   const [replyText, setReplyText] = useState("");
-  const [adviceLevel, setAdviceLevel] = useState("not_selected");
-  const [followupText, setFollowupText] = useState("");
-  const [questionText, setQuestionText] = useState("");
   const [previewTranslation, setPreviewTranslation] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
@@ -129,17 +108,7 @@ export function DoctorConsultationDetailPage() {
     return saved === "hi-IN" || saved === "mr-IN" ? saved : "en-IN";
   });
   const [attested, setAttested] = useState(false);
-  const [pendingVoiceBlob, setPendingVoiceBlob] = useState<Blob | null>(null);
-  const [voiceTranscriptOriginal, setVoiceTranscriptOriginal] = useState("");
-  const [doctorVoiceStatus, setDoctorVoiceStatus] = useState("idle");
-  const [replyFiles, setReplyFiles] = useState<ConsultationFileMeta[]>([]);
-  const [fileUploadError, setFileUploadError] = useState<string | null>(null);
-  const [isUploadingReplyFile, setIsUploadingReplyFile] = useState(false);
-  const [showPrescriptionPad, setShowPrescriptionPad] = useState(false);
-  const questionRef = useRef<HTMLInputElement>(null);
-  const noteRef = useRef<HTMLTextAreaElement>(null);
   const replyRef = useRef<HTMLTextAreaElement>(null);
-  const replyFileInputRef = useRef<HTMLInputElement>(null);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["doctor", "consultation", id],
@@ -153,10 +122,7 @@ export function DoctorConsultationDetailPage() {
   });
 
   useEffect(() => {
-    if (data?.doctor_note && !doctorNote) setDoctorNote(data.doctor_note);
     if (data?.doctor_reply_text && !replyText) setReplyText(data.doctor_reply_text);
-    if (data?.doctor_advice_level) setAdviceLevel(data.doctor_advice_level);
-    if (data?.doctor_followup_text && !followupText) setFollowupText(data.doctor_followup_text);
   }, [data]);
 
   useEffect(() => {
@@ -184,42 +150,14 @@ export function DoctorConsultationDetailPage() {
     },
   });
 
-  const reviewMutation = useMutation({
-    mutationFn: () => reviewConsultation(id!, doctorNote),
-    onSuccess: async () => {
-      toast({ title: "Saved note and marked reviewed", variant: "success" });
-      await invalidateAll();
-    },
-    onError: (err) => {
-      toast({
-        title: "Could not save note",
-        description: err instanceof ApiError ? err.message : "Please try again.",
-        variant: "danger",
-      });
-    },
-  });
-
   const replyMutation = useMutation({
     mutationFn: async () => {
-      const fileIds = [
-        ...(data?.files ?? []).filter((file) => file.kind === "rx_voice" || file.kind === "rx_image").map((file) => file.id),
-        ...replyFiles.map((file) => file.id),
-      ];
-      if (pendingVoiceBlob) {
-        if (pendingVoiceBlob.size > 8 * 1024 * 1024) {
-          throw new Error("Doctor voice message exceeds the 8 MB limit.");
-        }
-        const voiceFile = await uploadDoctorReplyFile(id!, pendingVoiceBlob, "rx_voice", "doctor-voice.webm");
-        fileIds.push(voiceFile.id);
-        setReplyFiles((current) => [...current.filter((file) => file.id !== voiceFile.id), voiceFile]);
-        setPendingVoiceBlob(null);
-      }
-      return replyToConsultation(id!, replyText, adviceLevel, followupText, {
+      return replyToConsultation(id!, replyText, "not_selected", "", {
         textLanguage: doctorLanguage,
         translatedText: previewTranslation,
         translatedLanguage: previewTranslation ? patientLang : null,
         attested,
-        fileIds: [...new Set(fileIds)],
+        fileIds: [],
       });
     },
     onSuccess: async () => {
@@ -235,21 +173,6 @@ export function DoctorConsultationDetailPage() {
     },
   });
 
-  const questionMutation = useMutation({
-    mutationFn: () => askDoctorQuestion(id!, questionText),
-    onSuccess: async () => {
-      setQuestionText("");
-      toast({ title: "Question sent to patient", variant: "success" });
-      await invalidateAll();
-    },
-    onError: (err) => {
-      toast({
-        title: "Could not send question",
-        description: err instanceof ApiError ? err.message : "Please try again.",
-        variant: "danger",
-      });
-    },
-  });
 
   const previewMutation = useMutation({
     mutationFn: () =>
@@ -282,15 +205,9 @@ export function DoctorConsultationDetailPage() {
   const patientLang = data?.patient_language ?? "en-IN";
   const needsTranslation = patientLang !== doctorLanguage;
   const translationConfigured = Boolean(aiStatusQuery.data?.translation_configured);
-  const doctorVoiceBusy = ["requesting", "recording", "paused", "processing"].includes(doctorVoiceStatus);
   const isClaimedByMe = data?.doctor_id === user?.id;
   const patientVoiceFile = data?.files?.find((file) => file.kind === "patient_voice");
   const caseFiles = data?.files?.filter((file) => !["patient_voice", "rx_voice", "rx_image"].includes(file.kind)) ?? [];
-  const allReplyFiles = Array.from(new Map(
-    [...(data?.files ?? []), ...replyFiles]
-      .filter((file) => file.kind === "rx_voice" || file.kind === "rx_image")
-      .map((file) => [file.id, file])
-  ).values());
   const symptoms = data?.symptoms ?? [];
   const bodyAreas = data?.body_areas ?? [];
   const hasUrgentSymptom =
@@ -304,51 +221,19 @@ export function DoctorConsultationDetailPage() {
   const history = details?.health_history;
   const medsAllergies = details?.medicines_allergies;
   const readings = details?.readings;
+  const hasCourseDetails = Boolean(
+    data?.duration_text ||
+      data?.severity !== null && data?.severity !== undefined ||
+      symptoms.length ||
+      bodyAreas.length ||
+      hasPatientAnswer(problem)
+  );
+  const hasReadingDetails = hasPatientAnswer(readings);
+  const hasHealthHistory = hasPatientAnswer(history);
+  const hasMedicinesAllergies =
+    hasPatientAnswer(medsAllergies) || Boolean(data?.medicines_text || data?.allergies_text);
+  const hasReportFiles = Boolean(patientVoiceFile || caseFiles.length);
 
-  const handleReplyImage = async (file: File) => {
-    setFileUploadError(null);
-    if (!isClaimedByMe || !id) {
-      setFileUploadError("Claim this consultation before attaching reply files.");
-      return;
-    }
-    const imageCount = allReplyFiles.filter((item) => item.kind === "rx_image").length;
-    if (imageCount >= 5 || allReplyFiles.length + (pendingVoiceBlob ? 1 : 0) >= 6) {
-      setFileUploadError("A reply can include up to 5 images and 6 files total.");
-      return;
-    }
-    setIsUploadingReplyFile(true);
-    try {
-      const prepared = await compressPrescriptionPhoto(file);
-      if (prepared.size > 5 * 1024 * 1024) throw new Error("Prescription image/PDF must be 5 MB or smaller.");
-      const uploaded = await uploadDoctorReplyFile(id, prepared, "rx_image", file.type === "application/pdf" ? file.name : "prescription.jpg");
-      setReplyFiles((current) => [...current.filter((item) => item.id !== uploaded.id), uploaded]);
-    } catch (error) {
-      setFileUploadError(error instanceof Error ? error.message : "Could not upload this file.");
-    } finally {
-      setIsUploadingReplyFile(false);
-      if (replyFileInputRef.current) replyFileInputRef.current.value = "";
-    }
-  };
-
-  const handlePrescriptionDrawing = async (image: Blob) => {
-    if (!id || !isClaimedByMe) return;
-    if (allReplyFiles.filter((item) => item.kind === "rx_image").length >= 5 || allReplyFiles.length + (pendingVoiceBlob ? 1 : 0) >= 6) {
-      setFileUploadError("A reply can include up to 5 images and 6 files total.");
-      return;
-    }
-    setIsUploadingReplyFile(true);
-    setFileUploadError(null);
-    try {
-      if (image.size > 5 * 1024 * 1024) throw new Error("Drawing must be 5 MB or smaller.");
-      const uploaded = await uploadDoctorReplyFile(id, image, "rx_image", "prescription-drawing.png");
-      setReplyFiles((current) => [...current, uploaded]);
-      setShowPrescriptionPad(false);
-    } catch (error) {
-      setFileUploadError(error instanceof Error ? error.message : "Could not upload this drawing.");
-    } finally {
-      setIsUploadingReplyFile(false);
-    }
-  };
 
   useEffect(() => {
     if (!needsTranslation || !translationConfigured || !replyText.trim() || data?.status === "replied") return;
@@ -361,6 +246,7 @@ export function DoctorConsultationDetailPage() {
     const text = [
       `SunoCare AI — Case Sheet (Patient-reported, not verified)`,
       `Name: ${about?.preferred_name ?? "Not given"} | Age: ${about?.age_years ?? about?.age_group ?? "Not stated"} | Sex: ${about?.sex ?? "Not stated"}`,
+      `Weight: ${about?.weight_kg !== null && about?.weight_kg !== undefined ? `${about.weight_kg} kg` : about?.weight_known === false ? "Patient does not know" : "Not stated"} | Height: ${about?.height_cm !== null && about?.height_cm !== undefined ? `${about.height_cm} cm` : about?.height_known === false ? "Patient does not know" : "Not stated"}`,
       `Language: ${data.patient_language ?? "Not stated"} | Submitted: ${formatIndiaDateTime(data.submitted_at)}`,
       `Original statement: ${data.transcript_edited ?? data.transcript_original ?? "Not stated"}`,
       `AI translation (EN): ${data.translation_en ?? "Not stated"}`,
@@ -451,7 +337,7 @@ export function DoctorConsultationDetailPage() {
                     Sex: {about?.sex?.replace(/_/g, " ") ?? "Not stated"} · Language:{" "}
                     {data.patient_language ?? "Not stated"} · Helper:{" "}
                     {data.helper_role ?? "Not stated"} · Submitted:{" "}
-                    {formatIndiaDateTime(data.submitted_at)}
+                    {formatIndiaDateTime(data.submitted_at)} · Weight: {about?.weight_kg !== null && about?.weight_kg !== undefined ? `${about.weight_kg} kg` : about?.weight_known === false ? "Patient does not know" : "Not stated"} · Height: {about?.height_cm !== null && about?.height_cm !== undefined ? `${about.height_cm} cm` : about?.height_known === false ? "Patient does not know" : "Not stated"}
                   </p>
                   {data.callback_phone && (
                     <p className="inline-flex items-center gap-1.5 text-small font-semibold text-brand-700">
@@ -527,7 +413,7 @@ export function DoctorConsultationDetailPage() {
                   </CardBody>
                 </Card>
 
-                <Card>
+                <Card className={hasCourseDetails ? undefined : "hidden"}>
                   <CardHeader>
                     <h2 className="text-h4 font-semibold text-ink-900">Course, symptoms &amp; body areas</h2>
                   </CardHeader>
@@ -593,7 +479,7 @@ export function DoctorConsultationDetailPage() {
                   </CardBody>
                 </Card>
 
-                <Card>
+                <Card className={hasReadingDetails ? undefined : "hidden"}>
                   <CardHeader>
                     <h2 className="text-h4 font-semibold text-ink-900">
                       Self-measured readings (uninterpreted)
@@ -640,7 +526,7 @@ export function DoctorConsultationDetailPage() {
 
               {/* Right: Health history, Medicines table, Allergies, Files */}
               <div className="space-y-6">
-                <Card>
+                <Card className={hasHealthHistory ? undefined : "hidden"}>
                   <CardHeader>
                     <h2 className="text-h4 font-semibold text-ink-900">
                       Health history &amp; lifestyle
@@ -693,7 +579,7 @@ export function DoctorConsultationDetailPage() {
                   </CardBody>
                 </Card>
 
-                <Card>
+                <Card className={hasMedicinesAllergies ? undefined : "hidden"}>
                   <CardHeader>
                     <h2 className="text-h4 font-semibold text-ink-900">Medicines &amp; allergies</h2>
                   </CardHeader>
@@ -747,7 +633,7 @@ export function DoctorConsultationDetailPage() {
                   </CardBody>
                 </Card>
 
-                <Card>
+                <Card className={hasReportFiles ? undefined : "hidden"}>
                   <CardHeader>
                     <h2 className="text-h4 font-semibold text-ink-900">Reports &amp; photos</h2>
                   </CardHeader>
@@ -811,97 +697,7 @@ export function DoctorConsultationDetailPage() {
               </div>
             </div>
 
-            {/* Follow-up Questions, Review Note, and Reply */}
-            <div className="grid gap-6 lg:grid-cols-3 print:hidden">
-              {/* Follow-up Questions */}
-              <Card>
-                <CardHeader className="flex items-center gap-2">
-                  <HelpCircle className="h-5 w-5 text-brand-600" aria-hidden="true" />
-                  <h2 className="text-h4 font-semibold text-ink-900">Follow-up questions</h2>
-                </CardHeader>
-                <CardBody className="space-y-4">
-                  {(data.questions?.length ?? 0) > 0 && (
-                    <ul className="space-y-2.5 text-small">
-                      {data.questions!.map((q) => (
-                        <li key={q.id} className="rounded-xl border border-ink-200 bg-ink-50/50 p-3 space-y-1">
-                          <p className="font-medium text-ink-900">Q: {q.question_text}</p>
-                          <p className="text-ink-700">
-                            A: {q.answer_text ?? <span className="italic text-ink-500">Awaiting patient</span>}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {(data.questions?.length ?? 0) < 5 && (
-                    <div className="space-y-2">
-                      <Input
-                        ref={questionRef}
-                        label="Ask the patient a question (max 300 chars)"
-                        value={questionText}
-                        onChange={(e) => setQuestionText(e.target.value)}
-                        maxLength={300}
-                        placeholder="e.g. Did the fever start after eating?"
-                        disabled={!isClaimedByMe}
-                      />
-                      <DictationButton
-                        field={questionRef}
-                        language={doctorLanguage}
-                        consultationId={id}
-                        mode="doctor"
-                        value={questionText}
-                        onChange={setQuestionText}
-                        disabled={!isClaimedByMe}
-                      />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        loading={questionMutation.isPending}
-                        disabled={!questionText.trim() || !isClaimedByMe}
-                        onClick={() => questionMutation.mutate()}
-                      >
-                        Send question
-                      </Button>
-                    </div>
-                  )}
-                </CardBody>
-              </Card>
-
-              {/* Review Note */}
-              <Card>
-                <CardHeader className="flex items-center gap-2">
-                  <ClipboardCheck className="h-5 w-5 text-brand-600" aria-hidden="true" />
-                  <h2 className="text-h4 font-semibold text-ink-900">Doctor review note</h2>
-                </CardHeader>
-                <CardBody className="space-y-4">
-                  <div className="space-y-2">
-                    <label htmlFor="doctor-note" className="text-small font-medium text-ink-800">Clinical note (internal)</label>
-                    <textarea
-                      ref={noteRef}
-                      id="doctor-note"
-                      value={doctorNote}
-                      onChange={(event) => setDoctorNote(event.target.value)}
-                      rows={4}
-                      placeholder="Record corrections or observations..."
-                      className="w-full rounded-lg border border-ink-300 bg-white px-3.5 py-2.5 text-body text-ink-900"
-                      disabled={!isClaimedByMe}
-                    />
-                    <DictationButton field={noteRef} language={doctorLanguage} consultationId={id} mode="doctor" value={doctorNote} onChange={setDoctorNote} disabled={!isClaimedByMe} />
-                    <p className="text-caption text-ink-500">Not shown to the patient. Saving marks as reviewed.</p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    onClick={() => reviewMutation.mutate()}
-                    loading={reviewMutation.isPending}
-                    disabled={!doctorNote.trim() || !isClaimedByMe}
-                  >
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    Save note + Mark reviewed
-                  </Button>
-                </CardBody>
-              </Card>
-
+            <div className="print:hidden">
               {/* Reply to Patient */}
               <Card>
                 <CardHeader className="flex items-center gap-2">
@@ -923,23 +719,6 @@ export function DoctorConsultationDetailPage() {
                     </select>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="advice-level" className="text-small font-medium text-ink-800">
-                      Visit advice level
-                    </label>
-                    <select
-                      id="advice-level"
-                      value={adviceLevel}
-                      onChange={(e) => setAdviceLevel(e.target.value)}
-                      className="min-h-[44px] w-full rounded-lg border border-ink-300 bg-white px-3 text-small text-ink-900"
-                    >
-                      <option value="not_selected">Not selected</option>
-                      <option value="come_now">Come in today</option>
-                      <option value="visit_within_2_3_days">Visit within 2–3 days</option>
-                      <option value="routine">Routine follow-up</option>
-                      <option value="emergency_go_now">Go to emergency / hospital now</option>
-                    </select>
-                  </div>
 
                   <div className="space-y-2">
                     <label htmlFor="doctor-reply-text" className="text-small font-medium text-ink-800">Your reply text</label>
@@ -988,68 +767,8 @@ export function DoctorConsultationDetailPage() {
                       </Button>
                     </div>
                   )}
-
-                  {isClaimedByMe && (
-                    <section className="space-y-3 rounded-2xl border border-sky-100 p-3">
-                      <h3 className="text-base font-semibold">Voice message (optional)</h3>
-                      <LongVoiceRecorder
-                        mode="doctor"
-                        language={doctorLanguage}
-                        consultationId={id}
-                        onTranscriptChange={(original, edited) => {
-                          setVoiceTranscriptOriginal(original);
-                          setReplyText(edited);
-                          setPreviewTranslation(null);
-                        }}
-                        onFullRecording={setPendingVoiceBlob}
-                        onStatus={(recorderStatus) => setDoctorVoiceStatus(recorderStatus.status)}
-                      />
-                      {voiceTranscriptOriginal && (
-                        <details className="rounded-lg bg-slate-50 p-3">
-                          <summary className="cursor-pointer font-medium">Doctor voice transcript (original)</summary>
-                          <p className="mt-2 whitespace-pre-wrap text-sm">{voiceTranscriptOriginal}</p>
-                        </details>
-                      )}
-                      {pendingVoiceBlob && <p className="text-sm text-emerald-800">Voice message ready ({(pendingVoiceBlob.size / 1024 / 1024).toFixed(2)} MB). It will be uploaded with your reply.</p>}
-                    </section>
-                  )}
-
-                  {isClaimedByMe && (
-                    <section className="space-y-3 rounded-2xl border border-slate-200 p-3">
-                      <h3 className="text-base font-semibold">Prescription image (optional)</h3>
-                      <p className="text-sm text-slate-600">Upload a photo/PDF or draw on screen. Up to 5 images; 5 MB each.</p>
-                      <div className="flex flex-wrap gap-2">
-                        <label className="inline-flex min-h-12 cursor-pointer items-center rounded-xl border border-slate-300 px-4 font-semibold">
-                          {isUploadingReplyFile ? "Preparing…" : "Take photo or choose file"}
-                          <input ref={replyFileInputRef} type="file" accept="image/*,application/pdf" capture="environment" className="sr-only" disabled={isUploadingReplyFile || allReplyFiles.filter((file) => file.kind === "rx_image").length >= 5} onChange={(event) => {
-                            const file = event.target.files?.[0];
-                            if (file) void handleReplyImage(file);
-                          }} />
-                        </label>
-                        <Button type="button" variant="secondary" onClick={() => setShowPrescriptionPad((value) => !value)}>
-                          {showPrescriptionPad ? "Close drawing pad" : "Write on screen"}
-                        </Button>
-                      </div>
-                      {showPrescriptionPad && <PrescriptionPad onExport={(image) => void handlePrescriptionDrawing(image)} />}
-                      {fileUploadError && <Alert variant="warning">{fileUploadError}</Alert>}
-                      {allReplyFiles.filter((file) => file.kind === "rx_image").length > 0 && (
-                        <ul className="space-y-1 text-sm" aria-label="Attached prescription images">
-                          {allReplyFiles.filter((file) => file.kind === "rx_image").map((file) => <li key={file.id}>{file.mime === "application/pdf" ? "PDF" : "Image"} attached ({Math.ceil(file.size_bytes / 1024)} KB)</li>)}
-                        </ul>
-                      )}
-                    </section>
-                  )}
-
-                  <Input
-                    label="Follow-up note (optional)"
-                    value={followupText}
-                    onChange={(e) => setFollowupText(e.target.value)}
-                    placeholder="e.g. Bring old blood reports"
-                    disabled={!isClaimedByMe}
-                  />
-
                   <p className="rounded-xl bg-slate-100 p-3 text-small text-slate-800">
-                    Advice written by your doctor. This app does not create or check medicines.
+                    This is a doctor&apos;s note, not a legal e-prescription.
                   </p>
 
                   <label className="flex min-h-14 items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
@@ -1063,7 +782,7 @@ export function DoctorConsultationDetailPage() {
                       className="min-h-14 w-full"
                       onClick={() => replyMutation.mutate()}
                       loading={replyMutation.isPending}
-                      disabled={!attested || !isClaimedByMe || (!replyText.trim() && allReplyFiles.length === 0 && !pendingVoiceBlob) || doctorVoiceBusy || (needsTranslation && translationConfigured && Boolean(replyText.trim()) && !previewTranslation && !previewError)}
+                      disabled={!attested || !isClaimedByMe || !replyText.trim() || (needsTranslation && translationConfigured && Boolean(replyText.trim()) && !previewTranslation && !previewError)}
                     >
                       <Send className="h-4 w-4" aria-hidden="true" /> Send reply
                     </Button>
@@ -1083,9 +802,7 @@ export function DoctorConsultationDetailPage() {
           <p className="mt-1 text-sm">Doctor: {fullName}</p>
           <p className="mt-3 whitespace-pre-wrap">{data.doctor_reply_text || "Not stated"}</p>
           {data.doctor_reply_translated && <p className="mt-3 whitespace-pre-wrap">Patient-language translation: {data.doctor_reply_translated}</p>}
-          {data.doctor_advice_level && <p className="mt-3">Advice level: {data.doctor_advice_level.replace(/_/g, " ")}</p>}
-          {data.doctor_followup_text && <p className="mt-2">Follow-up: {data.doctor_followup_text}</p>}
-          <p className="mt-3 text-sm">Advice written by your doctor. This app does not create or check medicines.</p>
+          <p className="mt-3 text-sm">This is a doctor&apos;s note, not a legal e-prescription.</p>
         </section>
       )}
       <Modal open={Boolean(lightboxUrl)} onClose={() => setLightboxUrl(null)} title="Uploaded photo">

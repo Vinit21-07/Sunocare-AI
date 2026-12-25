@@ -1,22 +1,12 @@
 from datetime import datetime, timezone
 
-from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_role
 from app.core.config import Settings
 from app.core.security import hash_password
-from app.main import app
 from app.models.user import User, UserRole
-
-
-@app.get("/api/test-only/doctor-area")
-def _test_only_doctor_route(
-    current_user: User = Depends(require_role(UserRole.DOCTOR)),
-) -> dict[str, str]:
-    return {"role": current_user.role.value}
 
 
 def _register_payload(
@@ -143,7 +133,7 @@ def test_wrong_password_and_unknown_email_give_identical_401(client: TestClient)
 def test_require_role_returns_403_for_wrong_role(client: TestClient) -> None:
     """A guest patient attempting to access a doctor-only route receives 403 Forbidden."""
     client.post("/api/guest/start", json={})
-    res = client.get("/api/test-only/doctor-area")
+    res = client.get("/api/doctor/dashboard")
     assert res.status_code == 403
 
 

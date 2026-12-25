@@ -12,11 +12,10 @@ SunoCare AI is an inclusive multilingual healthcare communication and documentat
 | Authentication & roles | Done | Argon2id registration/login, HttpOnly JWT cookies, and role guards |
 | Voice recording & audio pipeline | In progress | Unlimited-length client chunking, temporary STT segments, optional consented patient recording |
 | Speech-to-text, translation & TTS | In progress | Sarvam provider adapters, labelled output, ListenButton, and doctor translation preview |
-| AI symptom intake & structured reports | Not started | — |
-| Doctor review & consultation history | Not started | — |
-| Automated tests & verification | In progress | Frontend build and 62 tests pass; 13 focused backend tests were previously recorded as passing; current full pytest and Alembic verification are blocked because Docker Desktop's Linux engine is unavailable and host pytest/ffmpeg are absent |
+| Patient communication demo flow | In progress | Guest patient language/consent/voice-or-type/basic-details/review/send/access code; doctor queue/claim/text reply; `/track` reply |
+| Automated tests & verification | Done | Frontend build and 69 tests pass; Alembic upgrade and backend pytest pass with 78 passed and 1 skipped |
 
-Step 12.5 is being implemented; see [docs/PROGRESS.md](docs/PROGRESS.md). STT uses independent client segments (18-second silence cut, 26-second hard cut, 28-second backend limit) rather than raising the provider request limit. The complete patient recording is stored only after explicit listen consent; doctor reply voice and prescription images are stored only as reply media. None of these stored media files is sent to an AI service.
+The demo has no patient login or registration. Its live path is `/start` → `/doctor/login` → `/doctor` → `/track`; the doctor is the only account role. This repository does not implement a WebSocket endpoint—the voice recorder sends client-side segments to `/api/audio/transcribe` over HTTPS. Audio transcription/translation is unavailable unless the backend provider key is configured; typing remains available.
 
 See [docs/PROGRESS.md](docs/PROGRESS.md) for the full 20-step development checklist.
 
@@ -81,71 +80,43 @@ Before setting up and running the project on Windows, install:
    ```
    Builds the optimized production nginx frontend (port `80`) and non-reloading backend (port `8000`) in the background without exposing the database port.
 
-## Manual Testing: Patient Dashboard (Windows PowerShell)
+## Deploy One Docker Service to Render with Neon
 
-To test the `/patient` dashboard counts and recent consultations list with real database rows (replace `patient@example.com` with your registered patient email):
+This deployment uses the repository-root `Dockerfile`: Vite builds during the image build, FastAPI serves the built frontend and API from one Render web service, and Neon provides PostgreSQL. Do not select Docker Compose for this deployment. The current voice implementation uploads short chunks to `/api/audio/transcribe` over HTTPS; this repository does not contain a WebSocket endpoint.
 
-1. **Insert one draft consultation for a patient:**
-   ```powershell
-   docker compose exec -T db psql -U sunocare -d sunocare -c "INSERT INTO consultations (id, patient_id, status) SELECT gen_random_uuid(), id, 'draft' FROM users WHERE email = 'patient@example.com';"
-   ```
-   Inserts a single `draft` row into `consultations` linked to that patient's user ID.
+1. **Create the Neon database:** Create a Neon project and database, then copy its pooled connection string. Replace the `postgresql://` prefix with `postgresql+psycopg://` and retain Neon’s `sslmode=require` query parameter.
+2. **Create the Render service:** Push this repository to GitHub. In Render choose **New → Web Service**, connect the repository and branch, set **Root Directory** to `.`, choose **Docker** as the runtime, and set the Dockerfile path to `./Dockerfile`. Do not add a separate frontend or backend service.
+3. **Set Render environment variables** under **Environment** (never commit these values):
 
-2. **Delete that patient's draft consultation(s):**
-   ```powershell
-   docker compose exec -T db psql -U sunocare -d sunocare -c "DELETE FROM consultations WHERE patient_id = (SELECT id FROM users WHERE email = 'patient@example.com') AND status = 'draft';"
-   ```
-   Removes the test `draft` row(s) for that patient so the dashboard returns to zero.
+   | Key | Value |
+   | --- | --- |
+   | `DATABASE_URL` | Neon connection string using `postgresql+psycopg://...` |
+   | `BACKEND_SECRET_KEY` | A new random secret (Render’s **Generate** action is suitable) |
+   | `ENVIRONMENT` | `production` |
+   | `COOKIE_SECURE` | `true` |
+   | `GUEST_RETENTION_HOURS` | `72` |
+   | `CORS_ORIGINS` | Your exact `https://<service-name>.onrender.com` origin |
+   | `AI_PROVIDER` | `sarvam` to enable voice/translation/TTS, otherwise `none` |
+   | `SARVAM_API_KEY` | Secret from the provider, only when `AI_PROVIDER=sarvam` |
 
-## Manual Testing: Doctor Dashboard (Windows PowerShell)
+   Leave `VITE_API_BASE_URL` empty for the same-origin deployment; do not set it to `localhost`. Render supplies `PORT`; the container listens on it and applies Alembic migrations during startup.
+4. **Set health check and deploy:** In Render’s service settings set **Health Check Path** to `/api/health`, save changes, and deploy. Wait for the service to become **Live**.
+5. **Verify the live service:** Open `https://<service-name>.onrender.com/api/health`, `/home`, `/start`, and `/doctor/login`. With a valid `SARVAM_API_KEY`, run a patient voice submission, sign in as a doctor, claim and reply to it, then check the patient reply at `/track`. Without the provider key, confirm the patient can use the typed fallback instead.
 
-To test the `/doctor` dashboard review queue, activity chart, and draft-exclusion rules (replace `patient@example.com` and `doctor@example.com` with registered emails):
+Neon and Render secrets belong only in their respective environment-variable dashboards. Do not put database URLs or provider keys into Vite build variables, frontend code, or repository files.
 
-1. **Insert one `submitted` consultation for a patient and doctor with `submitted_at = now()`:**
-   ```powershell
-   docker compose exec -T db psql -U sunocare -d sunocare -c "INSERT INTO consultations (id, patient_id, doctor_id, status, submitted_at) SELECT gen_random_uuid(), p.id, d.id, 'submitted', now() FROM users p, users d WHERE p.email = 'patient@example.com' AND d.email = 'doctor@example.com';"
-   ```
-   Inserts a `submitted` consultation so it appears in the doctor's review queue and increments today's activity bar.
+## Manual Demo Walkthrough
 
-2. **Insert one `draft` consultation for the same patient and doctor:**
-   ```powershell
-   docker compose exec -T db psql -U sunocare -d sunocare -c "INSERT INTO consultations (id, patient_id, doctor_id, status) SELECT gen_random_uuid(), p.id, d.id, 'draft' FROM users p, users d WHERE p.email = 'patient@example.com' AND d.email = 'doctor@example.com';"
-   ```
-   Inserts a `draft` consultation to verify that drafts are never shown on the doctor dashboard.
+Use only non-identifying demo words; do not create fake database rows or enter real patient information. Patients do not sign in.
 
-3. **Delete all consultations:**
-   ```powershell
-   docker compose exec -T db psql -U sunocare -d sunocare -c "DELETE FROM consultations;"
-   ```
-   Clears all test consultations so the dashboard returns to zero.
+1. Open `/`, tap **I am a patient**, and choose English, Hindi, or Marathi. The guest session is created after the language choice; no patient password, account, or email is requested.
+2. Read the short consent. The full-recording listen option is off by default; leave it off unless demonstrating its separate consent behavior. Continue to **Speak**; if a provider key is unavailable, choose **Type instead**.
+3. Enter a short non-identifying example statement, continue, and verify **Basic details** follows immediately. Try “I do not know” for weight/height; choose explicit allergy and medicine statuses; optionally enter a temperature with an explicit unit and blood pressure, or select **Don’t know / did not measure**.
+4. Review the original words and any translation labelled AI-generated, check the patient-reported badge and every profile/reading summary, then use read-back or **Send without listening**. Send and keep the large access code.
+5. Open `/doctor/login`, sign in to a doctor account (or use the **Create account** tab for a demo doctor), open the queue, claim the case, and review original words, labelled translation, and basic details.
+6. Type a short text reply, preview its labelled translation if configured, attest that it is your own advice, and send. Open `/track`, enter the access code, and verify the reply and fixed doctor-note notice.
 
-## Manual Testing: Step 12.5 Voice and Reply Workflow
-
-Use a private test case with no real patient information. Configure a backend STT provider and grant microphone access on `http://localhost:5173`; if STT is not configured, verify that the UI says voice typing is not set up and use the text path instead.
-
-### Three-minute patient recording
-
-1. Open `/start`, choose English, and continue; select the consent checkbox and turn **Let the doctor listen to my recording** on for this test.
-2. Tap **Continue**, then **Start speaking**. Speak for about 3 minutes, including a pause longer than half a second after the first 18 seconds; verify a segment boundary and live transcript appear without ending the recording.
-3. Tap **Pause**, wait briefly, tap **Resume**, speak again, then tap **Finish**. Verify the timer has no 30-second ceiling, completed parts appear in original order, and any failed part remains visible with **Retry**.
-4. Continue to basic details, leave optional profile fields blank, explicitly choose **Not sure** or **None** for allergies/medicines, then review. Confirm the original words remain visible and any English translation is labelled AI-generated.
-5. On Review, either finish the **Listen** read-back and tick confirmation, or tick **Send without listening**. Send and keep the access code.
-6. As the claiming doctor, open the case and confirm the patient voice player is present because consent was granted. Repeat with listen consent off in a separate test case and confirm no patient voice file is attached.
-
-### Two-minute doctor voice reply
-
-1. Sign in as a doctor, open the submitted patient test case, and claim it.
-2. In **Reply to patient**, choose English, Hindi, or Marathi. Tap the doctor voice recorder and speak for about 2 minutes; verify the text appears in ordered parts, then edit the transcript.
-3. If the patient language differs and translation is configured, review and edit the labelled AI translation preview. Tick the medical-practitioner attestation and send.
-4. Resume the patient session using its access code or open `/track`; verify the doctor-language text, patient-language text, fixed notice, and original doctor voice player. Check slow/normal playback.
-
-### Drawn prescription image
-
-1. On a claimed case, open **Write on screen** in the reply composer; draw using touch or mouse, switch among the three pen colors, try eraser, Undo, and Clear.
-2. Select **Use drawing**, tick the attestation, and send the reply.
-3. On the patient reply card, open the prescription image; test zoom, download, and print. Also verify the backend rejects a file whose extension says JPEG but whose bytes are not a supported image.
-
-Each recording segment is limited to 28 seconds for STT and each full patient/doctor voice file is limited to 8 MB; the transcription session cap defaults to 120 minutes per consultation. Stored full recordings and reply media are deleted with the consultation after `GUEST_RETENTION_HOURS`.
+This repository currently uses REST chunk transcription, not WebSocket. With `AI_PROVIDER=none`, voice-to-text and translation report unavailable and the typing path is the working fallback; configure the server-side Sarvam key to demonstrate those providers. The app does not diagnose, suggest medicines, or interpret readings.
 
 ## Troubleshooting
 

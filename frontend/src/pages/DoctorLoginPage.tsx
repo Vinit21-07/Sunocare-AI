@@ -181,7 +181,7 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
 
   const handleSwitchToPatient = () => {
     setSavedRole("patient");
-    navigate("/patient");
+    navigate("/start");
   };
 
   const signInForm = (
@@ -359,8 +359,8 @@ export function DoctorLoginPage({ initialTab = "signin" }: { initialTab?: "signi
       {/* Left 50% (Desktop) / 180px Banner (Mobile/Tablet) */}
       <div
         aria-hidden="true"
-        className="relative h-[180px] lg:h-auto lg:min-h-screen bg-cover bg-center overflow-hidden"
-        style={{ backgroundImage: "url('/images/auth-hero.svg')" }}
+        className="doctor-auth-hero-background relative h-[180px] lg:h-auto lg:min-h-screen bg-cover overflow-hidden"
+        style={{ backgroundImage: "url('/images/auth-hero.jpg')" }}
       >
         <div className="absolute inset-0 bg-gradient-to-t from-ink-950/90 via-ink-900/40 to-ink-900/20" />
 

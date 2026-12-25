@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from app.models.consultation import ConsultationStatus
 
 FIXED_REPLY_NOTICE = (
-    "Advice written by your doctor. This app does not create or check medicines."
+    "This is a doctor's note, not a legal e-prescription."
 )
 
 

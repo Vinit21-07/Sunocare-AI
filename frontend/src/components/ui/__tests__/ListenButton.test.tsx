@@ -16,7 +16,7 @@ import { AuthProvider } from "../../../features/auth/AuthContext";
 import { ToastProvider } from "../index";
 import { ListenButton } from "../ListenButton";
 import * as api from "../../../lib/api";
-import { StartWizardPage } from "../../../pages/StartWizardPage";
+import { SimpleStartWizardPage } from "../../../pages/SimpleStartWizardPage";
 
 // Minimal speechSynthesis mock — always finds no voices for non-en locales
 const synthMock = {
@@ -219,42 +219,24 @@ describe("StartWizardPage read-back gate", () => {
   });
 
   async function advanceToReviewStep() {
-    renderWizardProviders(<StartWizardPage />);
-    // Step 1: pick English
-    fireEvent.click(await screen.findByRole("button", { name: /english/i }));
-    // Step 2: myself
-    fireEvent.click(await screen.findByRole("button", { name: /myself/i }));
-    // Step 3: consent
-    fireEvent.click(await screen.findByRole("button", { name: /i agree/i }));
-    // Step 4: type mode
-    fireEvent.click(await screen.findByRole("button", { name: /type/i }));
-    // Step 5: type description + continue
-    await waitFor(() => screen.getByLabelText(/symptom description/i));
-    fireEvent.change(screen.getByLabelText(/symptom description/i), { target: { value: "I have a headache" } });
-    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
-    // Step 6: body map — click Continue
-    await waitFor(() => screen.getByText(/where does it hurt/i));
-    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
-    // Step 7: symptoms — click Continue
-    await waitFor(() => screen.getByText(/what are you feeling/i));
-    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
-    // Step 8: duration/severity — click Continue (triggers saveBasicSymptomsAndNext)
-    await waitFor(() => screen.getByText(/how long and how severe/i));
-    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
-    // Steps 9-13: clinical sections with Skip buttons
-    for (let i = 0; i < 5; i++) {
-      const skipBtn = await screen.findByRole("button", { name: /^skip$/i }, { timeout: 4000 });
-      fireEvent.click(skipBtn);
-    }
-    // Should now be on review step 14
+    renderWizardProviders(<SimpleStartWizardPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /continue/i }));
+    fireEvent.click(await screen.findByLabelText(/i understand and agree to share this information/i));
+    fireEvent.click(await screen.findByRole("button", { name: /continue/i }));
+    await screen.findByRole("heading", { name: /tell us in your own words/i });
+    fireEvent.click(screen.getByRole("button", { name: /type instead/i }));
+    fireEvent.change(screen.getByLabelText(/type your words instead/i), { target: { value: "I have a headache" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue to basic details/i }));
+    await screen.findByRole("heading", { name: /a few basic details/i });
+    fireEvent.click(screen.getByRole("button", { name: /^review$/i }));
     await screen.findByText(/review before sending/i, {}, { timeout: 4000 });
   }
 
   it("Send button is disabled until read-back gate is passed", async () => {
     await advanceToReviewStep();
-    const sendBtn = screen.getByRole("button", { name: /send to the doctor/i });
+    const sendBtn = screen.getByRole("button", { name: /send to doctor/i });
     expect(sendBtn).toBeDisabled();
-    expect(screen.getByText(/please listen to your summary or tick/i)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /send without listening/i })).toBeInTheDocument();
   });
 
   it("ticking 'I will send without listening' enables Send", async () => {
@@ -262,27 +244,22 @@ describe("StartWizardPage read-back gate", () => {
     const checkbox = screen.getByRole("checkbox", { name: /send without listening/i });
     fireEvent.click(checkbox);
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /send to the doctor/i })).not.toBeDisabled();
+      expect(screen.getByRole("button", { name: /send to doctor/i })).not.toBeDisabled();
     });
   });
 
-  it("clicking 'Yes, this is correct' enables Send and calls confirmReadback", async () => {
+  it("keeps the listened-to confirmation disabled until playback finishes", async () => {
     await advanceToReviewStep();
-    const confirmBtn = screen.getByRole("button", { name: /yes, this is correct/i });
-    fireEvent.click(confirmBtn);
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /send to the doctor/i })).not.toBeDisabled();
-    });
-    expect(api.confirmReadback).toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: /i listened to the read-back/i })).toBeDisabled();
   });
 
   it("'Something is wrong' goes back to edit step", async () => {
     await advanceToReviewStep();
     const wrongBtn = screen.getByRole("button", { name: /something is wrong/i });
     fireEvent.click(wrongBtn);
-    // Should navigate back (step 5 — describe symptoms)
+    // Should return to the patient's words step.
     await waitFor(() => {
-      expect(screen.queryByText(/review before sending/i)).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /tell us in your own words/i })).toBeInTheDocument();
     });
   });
 });

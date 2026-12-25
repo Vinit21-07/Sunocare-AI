@@ -12,7 +12,8 @@ export function AuthSessionRedirect() {
   useEffect(() => {
     const handleUnauthorized = () => {
       const savedRole = getSavedRole();
-      if (savedRole === "patient") {
+      const isPublicPatientRoute = location.pathname === "/start" || location.pathname === "/track";
+      if (savedRole === "patient" || isPublicPatientRoute) {
         queryClient.setQueryData(["auth", "me"], null);
         return;
       }

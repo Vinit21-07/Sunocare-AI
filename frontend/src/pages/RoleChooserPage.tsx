@@ -4,7 +4,6 @@ import { ArrowRight, PhoneCall, Stethoscope, User } from "lucide-react";
 import { Button, Modal } from "../components/ui";
 import { useAuth } from "../features/auth/AuthContext";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
-import { startGuestSession } from "../lib/api";
 import { getSavedRole, setSavedRole } from "../lib/roleStorage";
 
 const GREETINGS = ["नमस्कार", "नमस्ते", "Welcome", "வணக்கம்", "নমস্কার", "నమస్కారం"];
@@ -15,12 +14,11 @@ export function RoleChooserPage() {
     description: "Choose whether you are a patient or a doctor to continue.",
   });
 
-  const { user, isLoading, logout, refreshUser } = useAuth();
+  const { user, isLoading, logout } = useAuth();
   const navigate = useNavigate();
 
   const [greetingIndex, setGreetingIndex] = useState(0);
   const [confirmDoctorSignOut, setConfirmDoctorSignOut] = useState(false);
-  const [isStartingPatient, setIsStartingPatient] = useState(false);
   const [choiceError, setChoiceError] = useState<string | null>(null);
   const [textSize, setTextSize] = useState<"base" | "lg" | "xl">(() => {
     if (typeof window === "undefined") return "base";
@@ -61,21 +59,10 @@ export function RoleChooserPage() {
     }
   }, [savedRole, isLoading, user, navigate]);
 
-  const enterPatientFlow = async () => {
-    setIsStartingPatient(true);
+  const enterPatientFlow = () => {
     setChoiceError(null);
-    try {
-      if (!(user?.role === "patient" && user.is_guest)) {
-        await startGuestSession();
-        await refreshUser();
-      }
-      setSavedRole("patient");
-      navigate("/patient", { replace: true });
-    } catch {
-      setChoiceError("We could not start a patient session. Please try again.");
-    } finally {
-      setIsStartingPatient(false);
-    }
+    setSavedRole("patient");
+    navigate("/start", { replace: true });
   };
 
   const handleChoosePatient = () => {
@@ -83,14 +70,16 @@ export function RoleChooserPage() {
       setConfirmDoctorSignOut(true);
       return;
     }
-    void enterPatientFlow();
+    enterPatientFlow();
   };
 
   const handleConfirmSwitchToPatient = async () => {
     setConfirmDoctorSignOut(false);
     try {
       await logout();
-      await enterPatientFlow();
+      setChoiceError(null);
+      setSavedRole("patient");
+      navigate("/start", { replace: true });
     } catch {
       setChoiceError("We could not sign out the doctor session. Please try again.");
     }
@@ -115,7 +104,7 @@ export function RoleChooserPage() {
       <div
         aria-hidden="true"
         className="pointer-events-none hidden lg:block fixed inset-0 opacity-[0.07] bg-cover bg-center"
-        style={{ backgroundImage: "url('/images/auth-hero.svg')" }}
+        style={{ backgroundImage: "url('/images/auth-hero.jpg')" }}
       />
 
       {/* Top utility strip */}
@@ -170,7 +159,7 @@ export function RoleChooserPage() {
           <div className="grid gap-5 sm:grid-cols-2">
             <button
               type="button"
-              disabled={isLoading || isStartingPatient}
+              disabled={isLoading}
               onClick={handleChoosePatient}
               className="role-chooser-card group relative flex flex-col items-start justify-between rounded-3xl border-2 border-brand-200 bg-white/95 p-7 text-left shadow-md transition-all duration-200 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer min-h-[200px] disabled:cursor-wait disabled:opacity-70"
             >
@@ -184,14 +173,14 @@ export function RoleChooserPage() {
                 </p>
               </div>
               <span className="mt-5 inline-flex items-center gap-1.5 text-small font-semibold text-brand-700 group-hover:translate-x-1 transition-transform">
-                {isStartingPatient ? "Starting patient session…" : "Continue as patient"}
+                Continue as patient
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </span>
             </button>
 
             <button
               type="button"
-              disabled={isLoading || isStartingPatient}
+              disabled={isLoading}
               onClick={handleChooseDoctor}
               className="role-chooser-card group relative flex flex-col items-start justify-between rounded-3xl border-2 border-ink-200 bg-white/95 p-7 text-left shadow-md transition-all duration-200 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer min-h-[200px] disabled:cursor-wait disabled:opacity-70"
             >

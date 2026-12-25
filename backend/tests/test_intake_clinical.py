@@ -81,6 +81,19 @@ def test_intake_details_validation_and_explicit_none(client: TestClient) -> None
     assert body["intake_details"]["medicines_allergies"]["allergies_status"] == "not_sure"
     assert body["callback_consent"] is True
 
+    unknown_measurements = client.put(
+        "/api/intake/details",
+        json={"about_you": {"weight_known": False, "height_known": False}},
+    )
+    assert unknown_measurements.status_code == 200
+    assert unknown_measurements.json()["intake_details"]["about_you"]["weight_known"] is False
+
+    conflicting_measurement = client.put(
+        "/api/intake/details",
+        json={"about_you": {"weight_known": False, "weight_kg": 50}},
+    )
+    assert conflicting_measurement.status_code == 422
+
 
 def test_file_upload_magic_bytes_exif_strip_limits_and_doctor_access(
     client: TestClient, db_session: Session
@@ -218,6 +231,7 @@ def test_doctor_questions_reply_advice_and_purge_cascade(
             "text": "Please visit the clinic today.",
             "advice_level": "come_now",
             "followup_text": "Bring your old reports.",
+            "attested": True,
         },
     )
     assert rep.status_code == 200

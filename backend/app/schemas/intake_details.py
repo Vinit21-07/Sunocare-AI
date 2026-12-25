@@ -1,7 +1,7 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SHORT_TEXT_MAX = 500
 LIST_MAX_ITEMS = 10
@@ -30,7 +30,9 @@ class AboutYouSection(StrictSectionModel):
     age_group: Literal["child_0_12", "teen_13_17", "adult_18_44", "middle_45_64", "senior_65_plus", "prefer_not_to_say"] | None = None
     sex: Literal["female", "male", "other", "prefer_not_to_say"] | None = None
     weight_kg: float | None = Field(default=None, ge=1, le=350)
+    weight_known: bool | None = None
     height_cm: float | None = Field(default=None, ge=30, le=260)
+    height_known: bool | None = None
     callback_consent: bool | None = None
     callback_phone: str | None = None
 
@@ -54,6 +56,14 @@ class AboutYouSection(StrictSectionModel):
         if not _INDIAN_MOBILE_RE.match(digits):
             raise ValueError("Enter a valid 10-digit Indian mobile number.")
         return digits
+
+    @model_validator(mode="after")
+    def validate_explicit_unknown_measurements(self) -> "AboutYouSection":
+        if self.weight_known is False and self.weight_kg is not None:
+            raise ValueError("Weight cannot have a value when the patient says they do not know it.")
+        if self.height_known is False and self.height_cm is not None:
+            raise ValueError("Height cannot have a value when the patient says they do not know it.")
+        return self
 
 
 class ProblemDetailsSection(StrictSectionModel):

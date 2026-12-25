@@ -28,7 +28,7 @@ describe("simple patient start flow", () => {
   it("shows basic details immediately after speaking and gates review before sending", async () => {
     vi.spyOn(api, "fetchCurrentUser").mockResolvedValue(null);
     vi.spyOn(api, "startGuestSession").mockResolvedValue({ access_code: "ABCD2345", expires_at: "2026-12-26T10:00:00Z" });
-    vi.spyOn(api, "fetchAiStatus").mockResolvedValue({
+    const aiStatusSpy = vi.spyOn(api, "fetchAiStatus").mockResolvedValue({
       stt: { available: false, provider: null, model: null },
       translation_configured: false,
       tts_configured: false,
@@ -59,11 +59,18 @@ describe("simple patient start flow", () => {
       doctor_reply_lang: null,
       replied_at: null,
     });
-    vi.spyOn(api, "patchIntakeDetails").mockResolvedValue({} as never);
+    const detailsSpy = vi.spyOn(api, "patchIntakeDetails").mockResolvedValue({} as never);
+    const submitSpy = vi.spyOn(api, "submitIntake").mockResolvedValue({
+      id: "consultation-1",
+      status: "submitted",
+      access_code: "ABCD2345",
+    } as never);
 
     renderWizard();
+    expect(aiStatusSpy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect(await screen.findByRole("heading", { name: /before you begin/i })).toBeInTheDocument();
+    await waitFor(() => expect(aiStatusSpy).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByLabelText(/i understand and agree/i));
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect(await screen.findByRole("heading", { name: /tell us in your own words/i })).toBeInTheDocument();
@@ -73,14 +80,39 @@ describe("simple patient start flow", () => {
     fireEvent.click(screen.getByRole("button", { name: /continue to basic details/i }));
     expect(await screen.findByRole("heading", { name: /a few basic details/i })).toBeInTheDocument();
     expect(screen.queryByLabelText(/describe your problem/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/preferred name/i), { target: { value: "Asha" } });
+    fireEvent.change(screen.getByLabelText("Age (optional)"), { target: { value: "42" } });
+    fireEvent.click(screen.getByRole("button", { name: "Female" }));
+    fireEvent.click(screen.getByRole("button", { name: "I do not know my weight" }));
+    fireEvent.click(screen.getByRole("button", { name: "I do not know my height" }));
+    fireEvent.click(screen.getByRole("button", { name: "None known" }));
+    fireEvent.click(screen.getByRole("button", { name: "Not taking any" }));
+    fireEvent.click(screen.getByRole("button", { name: /did not measure/i }));
 
     fireEvent.click(screen.getByRole("button", { name: /^review/i }));
     expect(await screen.findByRole("heading", { name: /review before sending/i })).toBeInTheDocument();
     expect(screen.getByText("My head hurts.")).toBeInTheDocument();
+    expect(screen.getByText("Asha")).toBeInTheDocument();
+    expect(screen.getAllByText(/Patient does not know/)).toHaveLength(2);
+    expect(screen.getAllByText("Patient said none")).toHaveLength(2);
+    expect(screen.getByText("Patient did not measure")).toBeInTheDocument();
     const sendButton = screen.getByRole("button", { name: /send to doctor/i });
     expect(sendButton).toBeDisabled();
 
     fireEvent.click(screen.getByLabelText(/send without listening/i));
     await waitFor(() => expect(sendButton).toBeEnabled());
+    fireEvent.click(sendButton);
+    expect(await screen.findByText("ABCD-2345")).toBeInTheDocument();
+    expect(submitSpy).toHaveBeenCalledOnce();
+    expect(detailsSpy).toHaveBeenCalledWith(expect.objectContaining({
+      about_you: expect.objectContaining({
+        preferred_name: "Asha",
+        age_years: 42,
+        sex: "female",
+        weight_known: false,
+        height_known: false,
+      }),
+      readings: { measured_when: "not_measured" },
+    }));
   });
 });

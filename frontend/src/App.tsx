@@ -16,8 +16,8 @@ import { SystemStatusPage } from "./pages/SystemStatusPage";
 import { TranslationCheckPage } from "./pages/TranslationCheckPage";
 import { VoiceCheckPage } from "./pages/VoiceCheckPage";
 
-const StartWizardPage = lazy(() =>
-  import("./pages/StartWizardPage").then((m) => ({ default: m.StartWizardPage }))
+const SimpleStartWizardPage = lazy(() =>
+  import("./pages/SimpleStartWizardPage").then((m) => ({ default: m.SimpleStartWizardPage }))
 );
 const TrackReplyPage = lazy(() =>
   import("./pages/TrackReplyPage").then((m) => ({ default: m.TrackReplyPage }))
@@ -95,7 +95,7 @@ export function App() {
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/credits" element={<CreditsPage />} />
 
-                <Route path="/start" element={<StartWizardPage />} />
+                <Route path="/start" element={<SimpleStartWizardPage />} />
                 <Route path="/track" element={<TrackReplyPage />} />
                 <Route path="/doctor/login" element={<DoctorLoginPage />} />
                 <Route path="/login" element={<Navigate to="/doctor/login" replace />} />

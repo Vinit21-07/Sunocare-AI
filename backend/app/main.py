@@ -1,10 +1,11 @@
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,17 @@ from app.db.session import SessionLocal, get_db
 from app.services.guest_service import purge_expired_guests
 
 settings = get_settings()
+
+
+def _frontend_dist_path(app_module_file: Path) -> Path:
+    candidates = (
+        app_module_file.resolve().parents[1] / "frontend",
+        app_module_file.resolve().parents[2] / "frontend",
+    )
+    return next((candidate for candidate in candidates if candidate.is_dir()), candidates[0])
+
+
+FRONTEND_DIST = _frontend_dist_path(Path(__file__))
 
 
 async def _hourly_guest_purge_loop() -> None:
@@ -133,3 +145,26 @@ def health_check(
         "ai_provider": app_settings.AI_PROVIDER,
         "ai_configured": app_settings.ai_configured,
     }
+
+
+@app.get("/{frontend_path:path}", include_in_schema=False)
+def serve_frontend(frontend_path: str) -> FileResponse:
+    """Serve Vite assets and client-side routes when the production bundle is present."""
+    if frontend_path == "api" or frontend_path.startswith("api/"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    if not FRONTEND_DIST.is_dir():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Frontend is not built.")
+
+    root = FRONTEND_DIST.resolve()
+    requested = (root / frontend_path).resolve()
+    try:
+        requested.relative_to(root)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.") from None
+
+    if requested.is_file():
+        return FileResponse(requested)
+    index = root / "index.html"
+    if not index.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Frontend is not built.")
+    return FileResponse(index)

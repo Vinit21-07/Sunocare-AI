@@ -169,7 +169,7 @@ export function PatientDashboardPage() {
                 </a>
               ))}
               {reply.followup_text && <p className="text-sm">Follow-up: {reply.followup_text}</p>}
-              <p className="rounded-xl border border-slate-200 p-3 text-sm">Advice written by your doctor. This app does not create or check medicines.</p>
+              <p className="rounded-xl border border-slate-200 p-3 text-sm">This is a doctor&apos;s note, not a legal e-prescription.</p>
               <Link to="/track" className="font-semibold text-brand-700 underline">Open full reply, view images, and print</Link>
             </CardBody>
           </Card>

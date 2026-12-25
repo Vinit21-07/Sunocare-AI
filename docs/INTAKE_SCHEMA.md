@@ -198,7 +198,7 @@ Patient `patient_voice` is separate from STT segments: it is stored only after e
 | `doctor_reply_lang` | string \| null | Target language for translation |
 | `doctor_attested_at` | datetime \| null | Set only when the doctor confirms the advice attestation |
 | `patient_reply_seen_at` | datetime \| null | Set when the patient opens their reply |
-| `doctor_reply_notice` | string | Fixed: "Advice written by your doctor. This app does not create or check medicines." |
+| `doctor_reply_notice` | string | Fixed: "This is a doctor's note, not a legal e-prescription." |
 
 Doctors must attest: "This is my own advice as a medical practitioner. I understand SunoCare AI does not verify registration or generate prescriptions." The app has no medicine recommendation fields, drug database, search, auto-complete, or interaction checker.
 

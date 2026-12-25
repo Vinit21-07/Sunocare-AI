@@ -1,34 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, PhoneCall } from "lucide-react";
 import { Link } from "react-router-dom";
-import { AIGeneratedBadge, Alert, Button, Card, CardBody, Input, ListenButton } from "../components/ui";
+import { AIGeneratedBadge, Alert, Badge, Button, Card, CardBody, Input, ListenButton } from "../components/ui";
 import { PageContainer, PublicLayout } from "../components/layout";
-import { intakeEn, type IntakeLabelSet } from "../content/intake.en";
-import { intakeHi } from "../content/intake.hi";
-import { intakeMr } from "../content/intake.mr";
-import {
-  BODY_AREAS,
-  DURATION_CHIPS,
-  SYMPTOM_OPTIONS,
-  formatAccessCode,
-} from "../content/intakeTranslations";
+import { formatAccessCode } from "../content/intakeTranslations";
 import { DictationButton } from "../features/audio/DictationButton";
 import { LongVoiceRecorder } from "../features/audio/LongVoiceRecorder";
 import type { ChunkRecorderStatus } from "../features/audio/useChunkedRecorder";
-import {
-  FilesAndReadingsStep,
-  HealthHistoryStep,
-  MedicinesAllergiesStep,
-  ProblemDetailsStep,
-} from "../features/intake/ClinicalSections";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
 import {
   ApiError,
-  type ConsultationFileMeta,
   type IntakeDetailsData,
   confirmReadback,
+  fetchCurrentUser,
   fetchAiStatus,
-  fetchIntakeFiles,
   patchIntakeDetails,
   saveIntakeDraft,
   startGuestSession,
@@ -56,18 +41,19 @@ const AGE_GROUPS: Array<{ value: AgeGroup; label: string }> = [
 
 const ageGroupLabels = Object.fromEntries(AGE_GROUPS.map(({ value, label }) => [value, label])) as Record<AgeGroup, string>;
 
-function labelsForLanguage(language: string): IntakeLabelSet {
-  if (language === "hi-IN") return intakeHi;
-  if (language === "mr-IN") return intakeMr;
-  return intakeEn;
+type ExplicitAnswer = "" | "none" | "not_sure" | "yes" | "taking";
+
+function saveExplicitAnswer(status: ExplicitAnswer, details: string, positiveLabel: string): string | null {
+  if (status === "none") return "None";
+  if (status === "not_sure") return "Not sure";
+  if (status === "yes" || status === "taking") return details.trim() || `${positiveLabel}; details not stated`;
+  return null;
 }
 
-function isPregnancyQuestionRelevant(aboutYou: NonNullable<IntakeDetailsData["about_you"]>): boolean {
-  if (aboutYou.sex !== "female") return false;
-  if (aboutYou.age_years !== null && aboutYou.age_years !== undefined) {
-    return aboutYou.age_years >= 12 && aboutYou.age_years <= 55;
-  }
-  return aboutYou.age_group === "teen_13_17" || aboutYou.age_group === "adult_18_44";
+function displayExplicitAnswer(status: ExplicitAnswer, details: string, positiveLabel: string): string {
+  if (status === "none") return "Patient said none";
+  if (status === "not_sure") return "Patient is not sure";
+  return saveExplicitAnswer(status, details, positiveLabel) ?? "Not stated";
 }
 
 export function SimpleStartWizardPage() {
@@ -95,26 +81,11 @@ export function SimpleStartWizardPage() {
   const [voiceUploaded, setVoiceUploaded] = useState(false);
   const [sendWithoutVoice, setSendWithoutVoice] = useState(false);
   const [aboutYou, setAboutYou] = useState<NonNullable<IntakeDetailsData["about_you"]>>({});
-  const [allergyChoice, setAllergyChoice] = useState<"" | "none" | "not_sure" | "yes">("");
-  const [allergyDetails, setAllergyDetails] = useState("");
-  const [pregnancyAnswer, setPregnancyAnswer] = useState("");
-  const [symptoms, setSymptoms] = useState<string[]>([]);
-  const [bodyAreas, setBodyAreas] = useState<string[]>([]);
-  const [durationText, setDurationText] = useState("");
-  const [severity, setSeverity] = useState<number | null>(null);
-  const [problemDetails, setProblemDetails] = useState<NonNullable<IntakeDetailsData["problem_details"]>>({});
-  const [healthHistory, setHealthHistory] = useState<NonNullable<IntakeDetailsData["health_history"]>>({
-    conditions: [],
-    family_history: [],
-  });
-  const [medicinesAllergies, setMedicinesAllergies] = useState<NonNullable<IntakeDetailsData["medicines_allergies"]>>({
-    medicines: [],
-    allergies: [],
-  });
+  const [allergiesStatus, setAllergiesStatus] = useState<ExplicitAnswer>("");
+  const [allergiesText, setAllergiesText] = useState("");
+  const [medicinesStatus, setMedicinesStatus] = useState<ExplicitAnswer>("");
+  const [medicinesText, setMedicinesText] = useState("");
   const [readings, setReadings] = useState<NonNullable<IntakeDetailsData["readings"]>>({});
-  const [uploadedFiles, setUploadedFiles] = useState<ConsultationFileMeta[]>([]);
-  const [detailedOpen, setDetailedOpen] = useState(import.meta.env.VITE_INTAKE_DETAILED_FORM === "true");
-  const [frontBody, setFrontBody] = useState(true);
   const [heardReadback, setHeardReadback] = useState(false);
   const [confirmReadbackGate, setConfirmReadbackGate] = useState(false);
   const [sendWithoutListening, setSendWithoutListening] = useState(false);
@@ -122,24 +93,20 @@ export function SimpleStartWizardPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [translationError, setTranslationError] = useState(false);
   const allergyFieldRef = useRef<HTMLTextAreaElement>(null);
+  const medicineFieldRef = useRef<HTMLTextAreaElement>(null);
 
-  const labels = labelsForLanguage(selectedLanguage);
   const aiStatus = fetchAiStatus;
   const [ttsConfigured, setTtsConfigured] = useState(false);
   const [translationConfigured, setTranslationConfigured] = useState(false);
 
   useEffect(() => {
+    if (!sessionReady) return;
     void aiStatus().then((status) => {
       setTtsConfigured(status.tts_configured);
       setTranslationConfigured(status.translation_configured);
     }).catch(() => undefined);
-  }, [aiStatus]);
+  }, [aiStatus, sessionReady]);
 
-  useEffect(() => {
-    if (sessionReady) {
-      void fetchIntakeFiles().then(setUploadedFiles).catch(() => undefined);
-    }
-  }, [sessionReady]);
 
   useEffect(() => {
     if (!sessionReady || step !== 3 || (!transcriptOriginal && !transcriptEdited)) return;
@@ -155,46 +122,16 @@ export function SimpleStartWizardPage() {
   useEffect(() => {
     if (!sessionReady || step !== 4) return;
     const timer = window.setTimeout(() => {
-      const combined = allergyChoice === "none"
-        ? "None"
-        : allergyChoice === "not_sure"
-          ? "Not sure"
-          : allergyChoice === "yes"
-            ? allergyDetails.trim()
-            : null;
-      const pregnancy = pregnancyAnswer === "yes"
-        ? "pregnant"
-        : pregnancyAnswer === "no"
-          ? "neither"
-          : pregnancyAnswer === "prefer_not_to_say"
-            ? "prefer_not_to_say"
-            : null;
       void Promise.all([
-        patchIntakeDetails({
-          about_you: aboutYou,
-          ...(isPregnancyQuestionRelevant(aboutYou) && pregnancy
-            ? { health_history: { ...healthHistory, pregnancy_status: pregnancy } }
-            : {}),
-        }),
+        patchIntakeDetails({ about_you: aboutYou, readings }),
         saveIntakeDraft({
-          allergies_text: combined,
-          medicines_text: combined,
+          allergies_text: saveExplicitAnswer(allergiesStatus, allergiesText, "Yes"),
+          medicines_text: saveExplicitAnswer(medicinesStatus, medicinesText, "Taking medicines"),
         }),
       ]).catch(() => setErrorMessage("Your details could not be autosaved. Please check your connection."));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [aboutYou, allergyChoice, allergyDetails, healthHistory, pregnancyAnswer, sessionReady, step]);
-
-  useEffect(() => {
-    if (!sessionReady || step !== 5) return;
-    const timer = window.setTimeout(() => {
-      void Promise.all([
-        saveIntakeDraft({ symptoms, body_areas: bodyAreas, duration_text: durationText || null, severity }),
-        patchIntakeDetails({ problem_details: problemDetails, health_history: healthHistory, medicines_allergies: medicinesAllergies, readings }),
-      ]).catch(() => setErrorMessage("Optional details could not be autosaved."));
-    }, 450);
-    return () => window.clearTimeout(timer);
-  }, [bodyAreas, durationText, healthHistory, medicinesAllergies, problemDetails, readings, sessionReady, severity, step, symptoms]);
+  }, [aboutYou, allergiesStatus, allergiesText, medicinesStatus, medicinesText, readings, sessionReady, step]);
 
   useEffect(() => {
     if (step !== 5 || !translationConfigured || selectedLanguage === "en-IN" || !transcriptOriginal.trim() || translationAttempted) return;
@@ -219,7 +156,13 @@ export function SimpleStartWizardPage() {
         setStep(2);
         return;
       }
-      const started = await startGuestSession(language);
+      const currentUser = await fetchCurrentUser().catch(() => null);
+      const existingGuestCode = currentUser?.role === "patient" && currentUser.is_guest
+        ? currentUser.access_code
+        : null;
+      const started = existingGuestCode
+        ? { access_code: existingGuestCode }
+        : await startGuestSession(language);
       setSelectedLanguage(language);
       setAccessCode(started.access_code);
       setSessionReady(true);
@@ -271,43 +214,41 @@ export function SimpleStartWizardPage() {
     }
   };
 
-  const basicDetailsComplete = allergyChoice !== "yes" || allergyDetails.trim().length > 0;
-
   const continueFromDetails = async () => {
-    if (!basicDetailsComplete) {
-      setErrorMessage("Please describe the allergies or medicines you take.");
-      return;
-    }
-    if (isPregnancyQuestionRelevant(aboutYou) && pregnancyAnswer) {
-      setHealthHistory({
-        ...healthHistory,
-        pregnancy_status: pregnancyAnswer === "yes"
-          ? "pregnant"
-          : pregnancyAnswer === "no"
-            ? "neither"
-            : "prefer_not_to_say",
-      });
-    }
     setErrorMessage(null);
     setStep(5);
     setTranslationAttempted(false);
   };
 
-  const toggleItem = (items: string[], key: string, setItems: (next: string[]) => void) => {
-    setItems(items.includes(key) ? items.filter((item) => item !== key) : [...items, key]);
-  };
+  const readingsSummary = readings.measured_when === "not_measured"
+    ? "Patient did not measure"
+    : [
+        readings.temperature_value !== null && readings.temperature_value !== undefined
+          ? `Temperature ${readings.temperature_value} ${readings.temperature_unit ? `degrees ${readings.temperature_unit}` : "unit not stated"}`
+          : null,
+        readings.bp_systolic !== null && readings.bp_systolic !== undefined || readings.bp_diastolic !== null && readings.bp_diastolic !== undefined
+          ? `Blood pressure ${readings.bp_systolic ?? "not stated"} over ${readings.bp_diastolic ?? "not stated"} mmHg`
+          : null,
+      ].filter(Boolean).join(", ") || "Not stated";
 
   const readbackText = [
     transcriptEdited.trim(),
     `Name: ${aboutYou.preferred_name || "Not stated"}`,
     `Age: ${aboutYou.age_years ?? (aboutYou.age_group ? ageGroupLabels[aboutYou.age_group] : "Not stated")}`,
     `Sex: ${aboutYou.sex || "Not stated"}`,
-    `Weight: ${aboutYou.weight_kg ? `${aboutYou.weight_kg} kg` : "Not stated"}`,
-    `Allergies or medicines: ${allergyChoice === "none" ? "None" : allergyChoice === "not_sure" ? "Not sure" : allergyChoice === "yes" ? allergyDetails : "Not stated"}`,
+    `Weight: ${aboutYou.weight_kg !== null && aboutYou.weight_kg !== undefined ? `${aboutYou.weight_kg} kg` : aboutYou.weight_known === false ? "Patient does not know" : "Not stated"}`,
+    `Height: ${aboutYou.height_cm !== null && aboutYou.height_cm !== undefined ? `${aboutYou.height_cm} cm` : aboutYou.height_known === false ? "Patient does not know" : "Not stated"}`,
+    `Allergies: ${displayExplicitAnswer(allergiesStatus, allergiesText, "Yes")}`,
+    `Current medicines: ${displayExplicitAnswer(medicinesStatus, medicinesText, "Taking medicines")}`,
+    `Readings: ${readingsSummary}`,
   ].join(". ");
 
   const handleSend = async () => {
     if (isSubmitting || (!confirmReadbackGate && !sendWithoutListening)) return;
+    if (readings.temperature_value !== null && readings.temperature_value !== undefined && !readings.temperature_unit) {
+      setErrorMessage("Choose °C or °F for the temperature, or clear the value.");
+      return;
+    }
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
@@ -317,34 +258,14 @@ export function SimpleStartWizardPage() {
         await uploadPatientVoice(patientFullRecording);
         setVoiceUploaded(true);
       }
-      const pregnancy = pregnancyAnswer === "yes"
-        ? "pregnant"
-        : pregnancyAnswer === "no"
-          ? "neither"
-          : pregnancyAnswer === "prefer_not_to_say"
-            ? "prefer_not_to_say"
-            : null;
-      await patchIntakeDetails({
-        about_you: aboutYou,
-        problem_details: problemDetails,
-        health_history: {
-          ...healthHistory,
-          ...(isPregnancyQuestionRelevant(aboutYou) && pregnancy ? { pregnancy_status: pregnancy } : {}),
-        },
-        medicines_allergies: medicinesAllergies,
-        readings,
-      });
+      await patchIntakeDetails({ about_you: aboutYou, readings });
       await saveIntakeDraft({
         transcript_original: original,
         transcript_edited: transcriptEdited,
         translation_en: translationEn,
         translation_provider: translationProvider,
-        symptoms,
-        body_areas: bodyAreas,
-        duration_text: durationText || null,
-        severity,
-        allergies_text: allergyChoice === "none" ? "None" : allergyChoice === "not_sure" ? "Not sure" : allergyDetails,
-        medicines_text: allergyChoice === "none" ? "None" : allergyChoice === "not_sure" ? "Not sure" : allergyDetails,
+        allergies_text: saveExplicitAnswer(allergiesStatus, allergiesText, "Yes"),
+        medicines_text: saveExplicitAnswer(medicinesStatus, medicinesText, "Taking medicines"),
       });
       const submitted = await submitIntake();
       setAccessCode(submitted.access_code ?? accessCode);
@@ -404,7 +325,7 @@ export function SimpleStartWizardPage() {
             <CardBody className="space-y-6 p-5 sm:p-8">
               <button type="button" onClick={() => setStep(1)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> Back</button>
               <h1 className="text-3xl font-bold text-slate-900">Before you begin</h1>
-              <p className="text-lg leading-8 text-slate-700">Your words and details will be shared with a doctor so they can understand what you told us. SunoCare AI does not diagnose or prescribe. You can stop at any time.</p>
+              <p className="text-lg leading-8 text-slate-700">We collect your original words and only the optional basic details you choose to share, including an optional callback phone only if you allow a doctor to call. The doctor handling your case can review them. Transcription audio segments are not kept. Your full recording is stored only if you turn on the separate listen option; it and your consultation are deleted after 72 hours. AI transcription or translation may make mistakes, and your original words stay available to the doctor. SunoCare AI does not diagnose or prescribe. You can skip optional questions or stop at any time.</p>
               <label className="flex min-h-14 items-start gap-3 rounded-2xl border border-slate-200 p-4 text-base">
                 <input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} className="mt-1 h-5 w-5" />
                 <span>I understand and agree to share this information with a doctor.</span>
@@ -475,7 +396,14 @@ export function SimpleStartWizardPage() {
                   ))}
                 </div>
               </fieldset>
-              <Input label="Weight in kg (optional)" type="number" min={1} max={350} value={aboutYou.weight_kg ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, weight_kg: event.target.value ? Number(event.target.value) : null })} />
+              <Input label="Weight in kg (optional)" type="number" min={1} max={350} value={aboutYou.weight_kg ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, weight_kg: event.target.value ? Number(event.target.value) : null, weight_known: event.target.value ? true : null })} />
+              <button type="button" aria-pressed={aboutYou.weight_known === false} onClick={() => setAboutYou({ ...aboutYou, weight_kg: null, weight_known: false })} className={`min-h-11 w-fit rounded-full border px-4 ${aboutYou.weight_known === false ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
+                I do not know my weight
+              </button>
+              <Input label="Height in cm (optional)" type="number" min={30} max={260} value={aboutYou.height_cm ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, height_cm: event.target.value ? Number(event.target.value) : null, height_known: event.target.value ? true : null })} />
+              <button type="button" aria-pressed={aboutYou.height_known === false} onClick={() => setAboutYou({ ...aboutYou, height_cm: null, height_known: false })} className={`min-h-11 w-fit rounded-full border px-4 ${aboutYou.height_known === false ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
+                I do not know my height
+              </button>
               <label className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 p-3">
                 <input type="checkbox" checked={Boolean(aboutYou.callback_consent)} onChange={(event) => setAboutYou({ ...aboutYou, callback_consent: event.target.checked, callback_phone: event.target.checked ? aboutYou.callback_phone : null })} className="h-5 w-5" />
                 Doctor may call me
@@ -483,35 +411,71 @@ export function SimpleStartWizardPage() {
               {aboutYou.callback_consent && <Input label="Callback phone (optional)" type="tel" value={aboutYou.callback_phone ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, callback_phone: event.target.value || null })} placeholder="10-digit Indian mobile number" />}
 
               <fieldset className="space-y-3 rounded-2xl border border-slate-200 p-4">
-                <legend className="px-1 font-semibold">Allergies or medicines you take (optional)</legend>
+                <legend className="px-1 font-semibold">Allergies (optional)</legend>
                 <div className="flex flex-wrap gap-2">
-                  {[["none", "None"], ["not_sure", "Not sure"], ["yes", "Yes"]].map(([value, label]) => (
-                    <button key={value} type="button" aria-pressed={allergyChoice === value} onClick={() => setAllergyChoice(value as typeof allergyChoice)} className={`min-h-11 rounded-full border px-5 ${allergyChoice === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
+                  {[["none", "None known"], ["yes", "Yes"], ["not_sure", "Not sure"]].map(([value, label]) => (
+                    <button key={value} type="button" aria-pressed={allergiesStatus === value} onClick={() => { const next = value as ExplicitAnswer; setAllergiesStatus(next); if (next !== "yes") setAllergiesText(""); }} className={`min-h-11 rounded-full border px-5 ${allergiesStatus === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
                       {label}
                     </button>
                   ))}
                 </div>
-                {allergyChoice === "yes" && (
+                {allergiesStatus === "yes" && (
                   <div className="space-y-2">
-                    <label htmlFor="allergy-details" className="block text-sm font-medium">What should the doctor know?</label>
-                    <textarea ref={allergyFieldRef} id="allergy-details" rows={3} value={allergyDetails} onChange={(event) => setAllergyDetails(event.target.value)} className="w-full rounded-xl border border-slate-300 p-3" />
-                    <DictationButton field={allergyFieldRef} language={selectedLanguage} value={allergyDetails} onChange={setAllergyDetails} />
+                    <label htmlFor="allergy-details" className="block text-sm font-medium">What should the doctor know? (optional)</label>
+                    <textarea ref={allergyFieldRef} id="allergy-details" rows={2} value={allergiesText} onChange={(event) => setAllergiesText(event.target.value)} className="w-full rounded-xl border border-slate-300 p-3" />
+                    <DictationButton field={allergyFieldRef} language={selectedLanguage} value={allergiesText} onChange={setAllergiesText} />
                   </div>
                 )}
               </fieldset>
 
-              {isPregnancyQuestionRelevant(aboutYou) && (
-                <fieldset className="space-y-2 rounded-2xl border border-slate-200 p-4">
-                  <legend className="font-semibold">Are you pregnant or breastfeeding? (optional)</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {[["yes", "Yes"], ["no", "No"], ["prefer_not_to_say", "Prefer not to say"]].map(([value, label]) => (
-                      <button key={value} type="button" aria-pressed={pregnancyAnswer === value} onClick={() => setPregnancyAnswer(value)} className={`min-h-11 rounded-full border px-4 ${pregnancyAnswer === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
-                        {label}
-                      </button>
-                    ))}
+              <fieldset className="space-y-3 rounded-2xl border border-slate-200 p-4">
+                <legend className="px-1 font-semibold">Current medicines (optional)</legend>
+                <div className="flex flex-wrap gap-2">
+                  {[["none", "Not taking any"], ["taking", "Taking medicines"], ["not_sure", "Not sure"]].map(([value, label]) => (
+                    <button key={value} type="button" aria-pressed={medicinesStatus === value} onClick={() => { const next = value as ExplicitAnswer; setMedicinesStatus(next); if (next !== "taking") setMedicinesText(""); }} className={`min-h-11 rounded-full border px-5 ${medicinesStatus === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {medicinesStatus === "taking" && (
+                  <div className="space-y-2">
+                    <label htmlFor="current-medicines" className="block text-sm font-medium">What are you taking? (optional)</label>
+                    <textarea ref={medicineFieldRef} id="current-medicines" rows={2} value={medicinesText} onChange={(event) => setMedicinesText(event.target.value)} className="w-full rounded-xl border border-slate-300 p-3" />
+                    <DictationButton field={medicineFieldRef} language={selectedLanguage} value={medicinesText} onChange={setMedicinesText} />
                   </div>
-                </fieldset>
-              )}
+                )}
+              </fieldset>
+
+              <fieldset className="space-y-4 rounded-2xl border border-slate-200 p-4">
+                <legend className="px-1 font-semibold">Optional readings you have already measured</legend>
+                <p className="text-sm text-slate-600">We show the values and units only; no interpretation is provided.</p>
+                <div className="flex flex-wrap gap-2">
+                  {[["today", "Today"], ["yesterday", "Yesterday"], ["earlier", "Earlier"], ["not_measured", "Don’t know / did not measure"]].map(([value, label]) => (
+                    <button key={value} type="button" aria-pressed={readings.measured_when === value} onClick={() => {
+                      if (value === "not_measured") setReadings({ measured_when: "not_measured" });
+                      else setReadings({ ...readings, measured_when: value as NonNullable<IntakeDetailsData["readings"]>["measured_when"] });
+                    }} className={`min-h-11 rounded-full border px-4 ${readings.measured_when === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {readings.measured_when !== "not_measured" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium">Temperature unit (optional)</p>
+                      <div className="flex gap-2" role="group" aria-label="Temperature unit">
+                        {[["C", "°C"], ["F", "°F"]].map(([unit, label]) => (
+                          <button key={unit} type="button" aria-pressed={readings.temperature_unit === unit} onClick={() => setReadings({ ...readings, temperature_unit: unit as "C" | "F" })} className={`min-h-10 rounded-full border px-4 ${readings.temperature_unit === unit ? "border-sky-700 bg-sky-100" : "border-slate-300"}`}>{label}</button>
+                        ))}
+                      </div>
+                      <Input label="Temperature value (optional)" type="number" step="0.1" disabled={!readings.temperature_unit} value={readings.temperature_value ?? ""} onChange={(event) => setReadings({ ...readings, temperature_value: event.target.value ? Number(event.target.value) : null, measured_when: readings.measured_when === "not_measured" ? null : readings.measured_when })} />
+                    </div>
+                    <Input label="Blood pressure — top (systolic mmHg, optional)" type="number" step="1" value={readings.bp_systolic ?? ""} onChange={(event) => setReadings({ ...readings, bp_systolic: event.target.value ? Number(event.target.value) : null })} />
+                    <Input label="Blood pressure — bottom (diastolic mmHg, optional)" type="number" step="1" value={readings.bp_diastolic ?? ""} onChange={(event) => setReadings({ ...readings, bp_diastolic: event.target.value ? Number(event.target.value) : null })} />
+                  </div>
+                )}
+              </fieldset>
+
               <Button size="lg" className="min-h-14 w-full" onClick={() => void continueFromDetails()}>
                 Review <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
@@ -523,7 +487,10 @@ export function SimpleStartWizardPage() {
           <Card className="rounded-3xl">
             <CardBody className="space-y-5 p-5 sm:p-8">
               <button type="button" onClick={() => setStep(4)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> Back</button>
-              <h1 className="text-3xl font-bold text-slate-900">Review before sending</h1>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h1 className="text-3xl font-bold text-slate-900">Review before sending</h1>
+                <Badge variant="info">Patient-reported, not verified</Badge>
+              </div>
               <section className="space-y-3 rounded-2xl bg-slate-50 p-4">
                 <h2 className="text-lg font-bold">Your words</h2>
                 <p className="whitespace-pre-wrap text-slate-800">{transcriptOriginal || "Not stated"}</p>
@@ -537,10 +504,12 @@ export function SimpleStartWizardPage() {
                 <p><strong>Name:</strong> {aboutYou.preferred_name || "Not stated"}</p>
                 <p><strong>Age:</strong> {ageDisplay}</p>
                 <p><strong>Sex:</strong> {sexDisplay}</p>
-                <p><strong>Weight:</strong> {aboutYou.weight_kg ? `${aboutYou.weight_kg} kg` : "Not stated"}</p>
-                <p><strong>Callback:</strong> {aboutYou.callback_consent && aboutYou.callback_phone ? aboutYou.callback_phone : "Not stated"}</p>
-                <p className="sm:col-span-2"><strong>Allergies or medicines:</strong> {allergyChoice === "none" ? "None" : allergyChoice === "not_sure" ? "Not sure" : allergyChoice === "yes" ? allergyDetails : "Not stated"}</p>
-                {pregnancyAnswer && <p><strong>Pregnancy/breastfeeding:</strong> {pregnancyAnswer.replace(/_/g, " ")}</p>}
+                <p><strong>Weight:</strong> {aboutYou.weight_kg !== null && aboutYou.weight_kg !== undefined ? `${aboutYou.weight_kg} kg` : aboutYou.weight_known === false ? "Patient does not know" : "Not stated"}</p>
+                <p><strong>Height:</strong> {aboutYou.height_cm !== null && aboutYou.height_cm !== undefined ? `${aboutYou.height_cm} cm` : aboutYou.height_known === false ? "Patient does not know" : "Not stated"}</p>
+                <p><strong>Callback:</strong> {aboutYou.callback_consent && aboutYou.callback_phone ? aboutYou.callback_phone : aboutYou.callback_consent === false ? "Patient did not allow a call" : "Not stated"}</p>
+                <p className="sm:col-span-2"><strong>Allergies:</strong> {displayExplicitAnswer(allergiesStatus, allergiesText, "Yes")}</p>
+                <p className="sm:col-span-2"><strong>Current medicines:</strong> {displayExplicitAnswer(medicinesStatus, medicinesText, "Taking medicines")}</p>
+                <p className="sm:col-span-2"><strong>Readings:</strong> {readingsSummary}</p>
               </section>
 
               <section className="space-y-3 rounded-2xl border border-sky-100 p-4">
@@ -563,33 +532,6 @@ export function SimpleStartWizardPage() {
                 </button>
               </section>
 
-              <details open={detailedOpen} onToggle={(event) => setDetailedOpen(event.currentTarget.open)} className="rounded-2xl border border-slate-200 p-4">
-                <summary className="min-h-11 cursor-pointer py-2 text-lg font-bold">Add more details (optional)</summary>
-                <div className="mt-4 space-y-8">
-                  <section className="space-y-4">
-                    <h3 className="text-lg font-semibold">Symptoms and location (optional)</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {SYMPTOM_OPTIONS.map((option) => (
-                        <button key={option.key} type="button" aria-pressed={symptoms.includes(option.key)} onClick={() => toggleItem(symptoms, option.key, setSymptoms)} className={`min-h-11 rounded-full border px-3 ${symptoms.includes(option.key) ? "border-sky-700 bg-sky-100" : "border-slate-300"}`}>
-                          {option.labels[selectedLanguage as keyof typeof option.labels] ?? option.labels["en-IN"]}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex gap-2"><button type="button" onClick={() => setFrontBody(true)} className={`rounded-lg px-4 py-2 ${frontBody ? "bg-sky-100" : "bg-slate-100"}`}>Front</button><button type="button" onClick={() => setFrontBody(false)} className={`rounded-lg px-4 py-2 ${!frontBody ? "bg-sky-100" : "bg-slate-100"}`}>Back</button></div>
-                    <div className="flex flex-wrap gap-2">
-                      {BODY_AREAS.filter((area) => area.view === (frontBody ? "front" : "back")).map((area) => (
-                        <button key={area.key} type="button" aria-pressed={bodyAreas.includes(area.key)} onClick={() => toggleItem(bodyAreas, area.key, setBodyAreas)} className={`min-h-11 rounded-full border px-3 ${bodyAreas.includes(area.key) ? "border-sky-700 bg-sky-100" : "border-slate-300"}`}>{area.label}</button>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap gap-2">{DURATION_CHIPS.map((duration) => <button key={duration} type="button" aria-pressed={durationText === duration} onClick={() => setDurationText(duration)} className={`min-h-11 rounded-full border px-3 ${durationText === duration ? "border-sky-700 bg-sky-100" : "border-slate-300"}`}>{duration}</button>)}</div>
-                    <label className="block space-y-2"><span className="font-medium">How severe does it feel? (optional)</span><input aria-label="Severity" type="range" min={0} max={10} value={severity ?? 0} onChange={(event) => setSeverity(Number(event.target.value))} className="w-full" /><span className="text-sm text-slate-600">{severity === null ? "Not stated" : `${severity} of 10`}</span></label>
-                  </section>
-                  <section className="space-y-4"><h3 className="text-lg font-semibold">About this problem (optional)</h3><ProblemDetailsStep labels={labels} value={problemDetails} onChange={setProblemDetails} /></section>
-                  <section className="space-y-4"><h3 className="text-lg font-semibold">Health history (optional)</h3><HealthHistoryStep labels={labels} value={healthHistory} onChange={setHealthHistory} /></section>
-                  <section className="space-y-4"><h3 className="text-lg font-semibold">Medicines and allergies details (optional)</h3><MedicinesAllergiesStep labels={labels} value={medicinesAllergies} onChange={setMedicinesAllergies} /></section>
-                  <section className="space-y-4"><h3 className="text-lg font-semibold">Reports, photos, and readings (optional)</h3><FilesAndReadingsStep labels={labels} files={uploadedFiles} onFilesChange={setUploadedFiles} readings={readings} onReadingsChange={setReadings} onEnsureDraft={async () => { if (!sessionReady) throw new Error("Start the consultation first."); }} /></section>
-                </div>
-              </details>
 
               {listenConsent && patientFullRecording && !voiceUploaded && !sendWithoutVoice && (
                 <p className="text-sm text-slate-600">Your recording will be uploaded only because you chose to let the doctor listen. It is deleted after 72 hours.</p>

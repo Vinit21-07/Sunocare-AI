@@ -183,6 +183,16 @@
   font-family: "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Bengali", "Noto Sans Telugu", var(--font-sans);
 }
 
+.doctor-auth-hero-background {
+  background-position: center 70%;
+}
+
+@media (min-width: 1024px) {
+  .doctor-auth-hero-background {
+    background-position: center;
+  }
+}
+
 .role-chooser-card {
   transform-style: preserve-3d;
   transition: transform 220ms ease, box-shadow 220ms ease;

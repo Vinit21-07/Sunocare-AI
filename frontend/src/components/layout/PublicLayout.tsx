@@ -99,7 +99,7 @@ export function PublicLayout({ breadcrumbLabel, children }: PublicLayoutProps) {
       return;
     }
     setSavedRole("patient");
-    navigate("/patient");
+    navigate("/start");
   };
 
   const confirmSwitchToPatient = async () => {
@@ -107,7 +107,7 @@ export function PublicLayout({ breadcrumbLabel, children }: PublicLayoutProps) {
     try {
       await logout();
       setSavedRole("patient");
-      navigate("/patient");
+      navigate("/start");
     } catch {
       setConfirmPatientSwitch(true);
     }

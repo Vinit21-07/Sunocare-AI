@@ -394,7 +394,7 @@ export function TrackReplyPage() {
                   )}
 
                   <Alert variant="info">
-                    {replyQuery.data?.notice ?? data.doctor_reply_notice ?? "Advice written by your doctor. This app does not create or check medicines."}
+                    {replyQuery.data?.notice ?? data.doctor_reply_notice ?? "This is a doctor's note, not a legal e-prescription."}
                   </Alert>
                   {imageError && <Alert variant="warning">{imageError}</Alert>}
                   {replyQuery.isError && <Alert variant="warning">Reply details could not be refreshed.</Alert>}

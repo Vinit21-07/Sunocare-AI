@@ -106,36 +106,35 @@ export function LandingPage() {
               </div>
             </div>
 
-            {/* 3D Orb + Floating Glass Chips */}
+            {/* Home hero artwork and floating language chips */}
             <div className="lg:col-span-6 relative">
-              <div className="relative mx-auto max-w-md">
-                <OrbVisual className="h-72 sm:h-80 w-full rounded-3xl border border-white/70 bg-white/40 shadow-lg backdrop-blur-sm" />
-
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <figure className="role-chooser-card relative mx-auto max-w-md overflow-hidden rounded-3xl border border-white/80 bg-teal-deep shadow-xl">
+                <img
+                  src="/images/auth-hero.jpg"
+                  alt="Indian doctor listening to a patient, with multilingual communication symbols"
+                  width={829}
+                  height={1244}
+                  className="aspect-[2/3] w-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-slate-950/25 via-transparent to-slate-950/65" aria-hidden="true" />
+                <div className="absolute left-4 right-4 top-4 flex flex-wrap gap-2 sm:left-6 sm:right-6 sm:top-6">
                   <LanguageChip nativeName="मराठी" englishName="Marathi" />
                   <LanguageChip nativeName="हिन्दी" englishName="Hindi" />
                   <LanguageChip nativeName="English" englishName="English" />
-                  <Badge variant="neutral">தமிழ் · Planned</Badge>
-                  <Badge variant="neutral">বাংলা · Planned</Badge>
-                  <Badge variant="neutral">తెలుగు · Planned</Badge>
+                  <Badge variant="neutral">தமிழ் · Coming soon</Badge>
+                  <Badge variant="neutral">বাংলা · Coming soon</Badge>
+                  <Badge variant="neutral">తెలుగు · Coming soon</Badge>
+                  <Badge variant="neutral">Sign language · Coming soon</Badge>
                 </div>
-
-                <div className="mt-4 rounded-2xl border border-white/80 bg-white/90 p-4 shadow-md backdrop-blur-md">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-caption font-semibold text-amber-800 border border-amber-200">
-                      Fever · 2 days
-                    </span>
-                    <AIGeneratedBadge />
+                <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3 sm:bottom-6 sm:left-6 sm:right-6">
+                  <div className="rounded-2xl border border-white/70 bg-white/90 p-3 shadow-lg backdrop-blur-md sm:p-4">
+                    <p className="text-small font-bold text-ink-900">Original words preserved</p>
+                    <p className="mt-1 text-caption text-ink-700">A doctor reviews what you choose to share.</p>
+                    <p className="mt-2 text-[11px] font-medium text-ink-500">Illustration, not real patient data.</p>
                   </div>
-                  <p className="text-small text-ink-900 font-medium">
-                    &ldquo;मला तीन दिवसांपासून ताप आहे.&rdquo; → &ldquo;I have had a fever for
-                    three days.&rdquo;
-                  </p>
-                  <p className="mt-2 text-caption text-ink-500">
-                    Illustration of the interface. Not real patient data.
-                  </p>
+                  <OrbVisual className="h-24 w-24 shrink-0 rounded-full border border-white/70 bg-white/25 shadow-lg sm:h-32 sm:w-32" />
                 </div>
-              </div>
+              </figure>
             </div>
           </div>
         </PageContainer>
