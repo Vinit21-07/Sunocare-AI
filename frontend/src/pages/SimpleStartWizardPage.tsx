@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, PhoneCall } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Alert, Badge, Button, Card, CardBody, Input, ListenButton } from "../components/ui";
+import { LanguageDropdown } from "../components/ui/LanguageDropdown";
 import { PatientLayout } from "../components/layout/PatientLayout";
 import { formatAccessCode } from "../content/intakeTranslations";
 import {
   formatPatientText,
   formatPatientNumber,
   getPatientLanguage,
-  getPatientLanguageName,
+
   getPatientStrings,
   patientLanguageOptions,
   savePatientLanguage,
@@ -67,7 +68,7 @@ function displayExplicitAnswer(
 export function SimpleStartWizardPage() {
   const [step, setStep] = useState(1);
   const [selectedLanguage, setSelectedLanguage] = useState<PatientLanguage>(() => getPatientLanguage() ?? "en-IN");
-  const [languageSearch, setLanguageSearch] = useState("");
+
   const [helpingSomeone, setHelpingSomeone] = useState(false);
   const [accessCode, setAccessCode] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
@@ -342,29 +343,18 @@ export function SimpleStartWizardPage() {
           <Card className="rounded-3xl">
             <CardBody className="space-y-6 p-5 sm:p-8">
               <h1 className="text-3xl font-bold text-slate-900">{text.language.chooseTitle}</h1>
-              <label className="block space-y-2 font-semibold">
-                <span>{text.language.label}</span>
-                <input
-                  type="search"
-                  value={languageSearch}
-                  placeholder={text.language.searchPlaceholder}
-                  aria-label={text.language.searchPlaceholder}
-                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4"
-                  onChange={(event) => setLanguageSearch(event.target.value)}
-                />
-                <select
-                  aria-label={text.layout.languageAria}
+              <div className="space-y-2 font-semibold">
+                <span className="block">{text.language.label}</span>
+                <LanguageDropdown
+                  options={patientLanguageOptions}
                   value={selectedLanguage}
-                  onChange={(event) => { setSelectedLanguage(event.target.value as PatientLanguage); setLanguageSearch(""); }}
-                  className="min-h-14 w-full rounded-xl border-2 border-slate-300 bg-white px-4 text-base"
-                >
-                  {patientLanguageOptions.filter((option) => `${option.native} ${option.english}`.toLocaleLowerCase().includes(languageSearch.trim().toLocaleLowerCase())).map((option) => (
-                    <option key={option.code} value={option.code} dir={option.rtl ? "rtl" : "ltr"}>
-                      {getPatientLanguageName(option.code, selectedLanguage)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(value) => setSelectedLanguage(value as PatientLanguage)}
+                  label={text.layout.languageAria}
+                  searchPlaceholder={text.language.searchPlaceholder}
+                  betaLabel={text.language.beta}
+                  noResults={text.language.noLanguageResults}
+                />
+              </div>
               <label className="flex min-h-14 items-center gap-3 rounded-2xl border border-slate-200 p-4 text-base font-medium">
                 <input type="checkbox" checked={helpingSomeone} onChange={(event) => setHelpingSomeone(event.target.checked)} className="h-5 w-5" />
                 {text.wizard.helpingSomeone}

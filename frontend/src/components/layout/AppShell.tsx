@@ -6,7 +6,8 @@ import { useAuth } from "../../features/auth/AuthContext";
 import { clearSavedRole } from "../../lib/roleStorage";
 import { ApiError, changeDoctorPassword, setDoctorInterfaceLanguage } from "../../lib/api";
 import { getDoctorUi } from "../../content/doctorUi";
-import { Alert, Avatar, Button, Input, Modal } from "../ui";
+import { Alert, Avatar, Button, Input, LanguageDropdown, Modal } from "../ui";
+import { patientLanguageOptions } from "../../content/patientLanguage";
 
 export interface AppShellNavItem {
   label: string;
@@ -128,7 +129,7 @@ export function AppShell({ pageTitle, navItems, userName, userRole, onSignOut, o
         <div className="flex items-center gap-3"><p className="hidden sm:block shrink-0 text-caption font-medium text-ink-500">{new Date().toLocaleDateString(doctorText.shell.dateLocale, { timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit", month: "short", year: "numeric" })}</p>
           <div className="relative" ref={accountMenuRef}><button ref={accountMenuButtonRef} type="button" aria-label={`${doctorText.shell.account}: ${userName}`} aria-haspopup="menu" aria-expanded={accountMenuOpen} aria-controls="doctor-account-menu" onClick={() => setAccountMenuOpen((open) => !open)} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-ink-200 bg-white px-2.5 text-small font-semibold text-ink-800 hover:bg-ink-50 sm:px-3.5"><Avatar name={userName} size="sm" /><span className="hidden max-w-36 truncate sm:inline">{userName}</span><ChevronDown className="h-4 w-4" aria-hidden="true" /></button>
           {accountMenuOpen && <div id="doctor-account-menu" role="menu" aria-label={doctorText.shell.account} className="absolute right-0 top-full z-30 mt-2 w-56 rounded-2xl border border-ink-200 bg-white p-1.5 shadow-lg">
-            {userRole === "doctor" && <label className="block px-3 py-2 text-small text-ink-700"><span className="mb-1 block">{doctorText.shell.language}</span><select aria-label={doctorText.shell.language} value={doctorUiLanguage} onChange={(event) => setDoctorUiLanguage(event.target.value)} className="min-h-10 w-full rounded-lg border border-ink-300 bg-white px-2"><option value="en-IN">English</option><option value="hi-IN">हिन्दी · Hindi</option><option value="mr-IN">मराठी · Marathi</option></select></label>}
+            {userRole === "doctor" && <div className="px-3 py-2 text-small text-ink-700"><span className="mb-1 block">{doctorText.shell.language}</span><LanguageDropdown options={patientLanguageOptions} value={doctorUiLanguage} onChange={setDoctorUiLanguage} label={doctorText.shell.language} searchPlaceholder="Search by language name…" betaLabel="Beta" /></div>}
             <Link role="menuitem" to={userRole === "doctor" ? "/doctor" : "/patient"} onClick={() => setAccountMenuOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 py-2 text-small font-medium text-ink-700 hover:bg-ink-100">{userRole === "doctor" ? doctorText.shell.dashboard : doctorText.shell.patientDashboard}</Link>
             {userRole === "doctor" && <button role="menuitem" type="button" onClick={() => { setAccountMenuOpen(false); setPasswordError(null); setPasswordUpdated(false); setChangePasswordOpen(true); }} className="flex min-h-11 w-full items-center rounded-xl px-3 py-2 text-left text-small font-medium text-ink-700 hover:bg-ink-100">{doctorText.shell.changePassword}</button>}
             <button role="menuitem" type="button" onClick={() => { clearSavedRole(); setAccountMenuOpen(false); void onSignOut(); }} className="flex min-h-11 w-full items-center rounded-xl px-3 py-2 text-left text-small font-medium text-ink-700 hover:bg-ink-100">{doctorText.shell.switchRole}</button>

@@ -376,7 +376,7 @@ export function TrackReplyPage() {
                     <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                       <span className="text-caption font-semibold uppercase text-brand-800">{text.track.yourLanguage}</span>
-                      <Badge variant="info">{text.wizard.translationLabel}</Badge>
+                      <Badge variant="info">AI translation · {text.wizard.translationLabel}</Badge>
                     </div>
                     <p className="text-body text-ink-900 whitespace-pre-wrap">
                       {translatedReply}
@@ -437,6 +437,7 @@ export function TrackReplyPage() {
                   {replyImages.length > 0 && (
                     <section className="space-y-3">
                       <h3 className="font-semibold text-slate-900">{text.track.prescriptionImages}</h3>
+                      <p className="text-sm text-slate-700">Original prescription attachment; not read or translated.</p>
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                         {replyImages.map((file) => (
                           <button key={file.id} type="button" onClick={() => void openReplyImage(file)} className="min-h-24 rounded-xl border border-slate-300 bg-slate-50 p-3 text-left font-semibold text-sky-800">

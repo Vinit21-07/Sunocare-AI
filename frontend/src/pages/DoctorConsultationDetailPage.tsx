@@ -32,6 +32,8 @@ import {
 import { doctorNavItems } from "../config/navigation";
 import { getSymptomLabel } from "../content/intakeTranslations";
 import { getDoctorUi } from "../content/doctorUi";
+import { patientLanguageOptions } from "../content/patientLanguage";
+import { LanguageDropdown } from "../components/ui/LanguageDropdown";
 import { DictationButton } from "../features/audio/DictationButton";
 import { useAuth } from "../features/auth/AuthContext";
 import {
@@ -43,6 +45,7 @@ import {
   getDoctorFileUrl,
   replyToConsultation,
   uploadDoctorReplyFile,
+  setDoctorInterfaceLanguage,
   setDoctorSpeakingLanguage,
   translateText,
 } from "../lib/api";
@@ -105,6 +108,9 @@ export function DoctorConsultationDetailPage() {
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [recording, setRecording] = useState(false);
   const [confirmedInstructions, setConfirmedInstructions] = useState(false);
+  const [previewedText, setPreviewedText] = useState<string | null>(null);
+  const [recordedVoiceUrl, setRecordedVoiceUrl] = useState<string | null>(null);
+  const [photoPreviews, setPhotoPreviews] = useState<Record<string, string>>({});
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [previewTranslation, setPreviewTranslation] = useState<string | null>(null);
@@ -156,6 +162,7 @@ export function DoctorConsultationDetailPage() {
     void setDoctorSpeakingLanguage(doctorLanguage).catch(() => undefined);
   }, [doctorLanguage]);
 
+
   useEffect(() => {
     document.documentElement.lang = doctorUiLanguage;
     document.documentElement.dir = ["ur-IN", "sd-IN", "ks-IN"].includes(doctorUiLanguage) ? "rtl" : "ltr";
@@ -204,13 +211,26 @@ export function DoctorConsultationDetailPage() {
     },
   });
 
+  useEffect(() => () => {
+    if (recordedVoiceUrl) URL.revokeObjectURL(recordedVoiceUrl);
+  }, [recordedVoiceUrl]);
+
+  useEffect(() => () => {
+    Object.values(photoPreviews).forEach((url) => URL.revokeObjectURL(url));
+  }, [photoPreviews]);
+
   const handleReplyFile = async (file: File, kind: "rx_voice" | "rx_image") => {
     if (!id || !isClaimedByMe) return;
     setUploadingFiles(true);
     try {
       const uploaded = await uploadDoctorReplyFile(id, file, kind, file.name);
       setReplyFiles((current) => [...current, { id: uploaded.id, file, kind }]);
+      if (kind === "rx_image" && file.type.startsWith("image/")) {
+        setPhotoPreviews((current) => ({ ...current, [uploaded.id]: URL.createObjectURL(file) }));
+      }
       setConfirmedInstructions(false);
+      setPreviewTranslation(null);
+      setPreviewedText(null);
     } catch (err) {
       toast({ title: "Could not upload attachment", description: err instanceof ApiError ? err.message : "Please try another file.", variant: "danger" });
     } finally {
@@ -239,6 +259,7 @@ export function DoctorConsultationDetailPage() {
         }
         const ext = blob.type.includes("mp4") ? "m4a" : "webm";
         const recordedFile = new File([blob], `doctor-reply.${ext}`, { type: blob.type });
+        setRecordedVoiceUrl(URL.createObjectURL(blob));
         void handleReplyFile(recordedFile, "rx_voice");
       };
       recorderRef.current = recorder;
@@ -266,9 +287,11 @@ export function DoctorConsultationDetailPage() {
     onSuccess: (res) => {
       setPreviewError(null);
       setPreviewTranslation(res.translated_text);
+      setPreviewedText(replyText.trim());
     },
     onError: (err) => {
       setPreviewTranslation(null);
+      setPreviewedText(null);
       setPreviewError(err instanceof ApiError ? err.message : "Translation preview failed.");
     },
   });
@@ -807,9 +830,17 @@ export function DoctorConsultationDetailPage() {
                   </div>
                   <div className="space-y-1.5">
                     <label htmlFor="doctor-interface-language" className="text-small font-medium text-ink-800">Doctor interface language</label>
-                    <select id="doctor-interface-language" value={doctorUiLanguage} onChange={(event) => setDoctorUiLanguage(event.target.value)} className="min-h-[48px] w-full rounded-lg border border-ink-300 bg-white px-3 text-body text-ink-900">
-                      <option value="en-IN">English</option><option value="hi-IN">हिन्दी · Hindi</option><option value="mr-IN">मराठी · Marathi</option>
-                    </select>
+                    <LanguageDropdown
+                      options={patientLanguageOptions}
+                      value={doctorUiLanguage}
+                      onChange={(nextLanguage) => {
+                        setDoctorUiLanguage(nextLanguage);
+                        void setDoctorInterfaceLanguage(nextLanguage).catch(() => undefined);
+                      }}
+                      label="Choose doctor interface language"
+                      searchPlaceholder="Search by language name…"
+                      betaLabel="Beta"
+                    />
                   </div>
 
                   <div className="space-y-2">
@@ -821,6 +852,7 @@ export function DoctorConsultationDetailPage() {
                       onChange={(event) => {
                         setReplyText(event.target.value);
                         setPreviewTranslation(null);
+                        setPreviewedText(null);
                         setPreviewError(null);
                       }}
                       rows={4}
@@ -835,27 +867,36 @@ export function DoctorConsultationDetailPage() {
                       consultationId={id}
                       mode="doctor"
                       value={replyText}
-                      onChange={(value) => { setReplyText(value); setPreviewTranslation(null); }}
+                      onChange={(value) => { setReplyText(value); setPreviewTranslation(null); setPreviewedText(null); setConfirmedInstructions(false); }}
                       disabled={!isClaimedByMe}
                     />
                   </div>
 
-                  {needsTranslation && (
+                  {(needsTranslation || replyFiles.some((file) => file.kind === "rx_image")) && (
                     <div className="space-y-2 rounded-xl border border-brand-200 bg-brand-50/40 p-3">
-                      <div className="flex items-center gap-2"><AIGeneratedBadge /><span className="text-small text-ink-700">{t.detail.patientTranslation} ({patientLang}); review and edit before sending.</span></div>
+                      <div className="flex items-center gap-2"><AIGeneratedBadge /><span className="text-small text-ink-700">{needsTranslation ? `${t.detail.patientTranslation} (${patientLang}); review and edit before sending.` : "Review your typed instructions before sending with the prescription photo."}</span></div>
                       {previewTranslation ? (
-                        <textarea
-                          value={previewTranslation}
-                          onChange={(event) => setPreviewTranslation(event.target.value)}
-                          rows={3}
-                          aria-label="AI-generated translation for patient, editable"
-                          className="w-full rounded-lg border border-ink-300 bg-white p-3 text-body text-ink-900"
-                        />
+                        <>
+                          <textarea
+                            value={previewTranslation}
+                            onChange={(event) => { setPreviewTranslation(event.target.value); setConfirmedInstructions(false); }}
+                            rows={3}
+                            aria-label="AI-generated translation for patient, editable"
+                            className="w-full rounded-lg border border-ink-300 bg-white p-3 text-body text-ink-900"
+                          />
+                          <p className="text-small text-ink-800"><strong>Original doctor instructions:</strong> {replyText}</p>
+                        </>
                       ) : (
-                        <p className="text-small text-ink-700">{previewMutation.isPending ? "Preparing translation preview…" : "A translation preview will appear here."}</p>
+                        <p className="text-small text-ink-700">{previewMutation.isPending ? "Preparing translation preview…" : needsTranslation ? "A translation preview will appear here." : "Preview the instructions before confirming."}</p>
                       )}
-                      <Button type="button" variant="secondary" size="sm" onClick={() => previewMutation.mutate()} loading={previewMutation.isPending} disabled={!replyText.trim() || !isClaimedByMe}>
-                        <Languages className="h-4 w-4" aria-hidden="true" /> Preview translation
+                      <Button type="button" variant="secondary" size="sm" onClick={() => {
+                        if (!needsTranslation) {
+                          setPreviewTranslation(replyText.trim());
+                          setPreviewedText(replyText.trim());
+                          setPreviewError(null);
+                        } else previewMutation.mutate();
+                      }} loading={needsTranslation && previewMutation.isPending} disabled={!replyText.trim() || !isClaimedByMe}>
+                        <Languages className="h-4 w-4" aria-hidden="true" /> {needsTranslation ? "Preview translation" : "Preview instructions"}
                       </Button>
                     </div>
                   )}
@@ -863,8 +904,8 @@ export function DoctorConsultationDetailPage() {
                     <h3 className="font-semibold text-ink-900">Attachments for the patient</h3>
                     <p className="text-small text-ink-700">Prescription photo/PDFs are sent as original files only. Do not rely on them as instructions: type or dictate the instructions above.</p>
                     <label className="block text-small font-medium text-ink-800">
-                      Add handwritten prescription photo or PDF
-                      <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={!isClaimedByMe || uploadingFiles} onChange={(event) => {
+                      Add handwritten prescription photo or PDF (upload or camera)
+                      <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" disabled={!isClaimedByMe || uploadingFiles} onChange={(event) => {
                         const file = event.target.files?.[0];
                         if (file) void handleReplyFile(file, "rx_image");
                         event.currentTarget.value = "";
@@ -882,7 +923,7 @@ export function DoctorConsultationDetailPage() {
                       </label>
                     </div>
                     {uploadingFiles && <p role="status" className="text-small text-ink-700">Uploading attachment…</p>}
-                    {replyFiles.length > 0 && <ul className="space-y-2">{replyFiles.map(({ id: fileId, file, kind }) => <li key={fileId} className="flex items-center gap-2 rounded-lg bg-white p-2 text-small text-ink-800"><span>{kind === "rx_voice" ? "Original voice message" : `Original prescription attachment: ${file.name}`}</span>{kind === "rx_voice" && <audio controls preload="metadata" src={URL.createObjectURL(file)} className="max-w-full" />}</li>)}</ul>}
+                    {replyFiles.length > 0 && <ul className="space-y-2">{replyFiles.map(({ id: fileId, file, kind }) => <li key={fileId} className="flex items-center gap-2 rounded-lg bg-white p-2 text-small text-ink-800"><span>{kind === "rx_voice" ? "Original voice message" : `Original prescription attachment: ${file.name}`}</span>{kind === "rx_voice" && recordedVoiceUrl && <audio controls preload="metadata" src={recordedVoiceUrl} className="max-w-full" />}{kind === "rx_image" && photoPreviews[fileId] && <img src={photoPreviews[fileId]} alt="Prescription photo preview" className="h-16 w-16 rounded object-cover" />}</li>)}</ul>}
                     <p className="text-small font-semibold text-amber-900">The patient will receive the original audio and image/PDF. Prescription images are not read or translated.</p>
                   </div>
 
@@ -896,7 +937,7 @@ export function DoctorConsultationDetailPage() {
                   </label>
 
                   <label className="flex min-h-14 items-start gap-3 rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
-                    <input type="checkbox" checked={confirmedInstructions} onChange={(event) => setConfirmedInstructions(event.target.checked)} className="mt-1 h-5 w-5" disabled={!isClaimedByMe} />
+                    <input type="checkbox" checked={confirmedInstructions} onChange={(event) => setConfirmedInstructions(event.target.checked)} className="mt-1 h-5 w-5" disabled={!isClaimedByMe || previewedText !== replyText.trim() || (needsTranslation && !previewTranslation)} />
                     <span>I have entered the patient instructions as typed or dictated text, reviewed the preview, and confirm it is ready to send. The attachment itself is not a substitute for these instructions.</span>
                   </label>
 
@@ -906,7 +947,7 @@ export function DoctorConsultationDetailPage() {
                       className="min-h-14 w-full"
                       onClick={() => replyMutation.mutate()}
                       loading={replyMutation.isPending}
-                      disabled={!attested || !confirmedInstructions || !isClaimedByMe || !replyText.trim() || previewMutation.isPending || uploadingFiles || recording}
+                      disabled={!attested || !confirmedInstructions || !isClaimedByMe || !replyText.trim() || previewMutation.isPending || uploadingFiles || recording || (replyFiles.some((file) => file.kind === "rx_image") && (previewedText !== replyText.trim() || (needsTranslation && !previewTranslation)))}
                     >
                       <Send className="h-4 w-4" aria-hidden="true" /> {t.detail.send}
                     </Button>

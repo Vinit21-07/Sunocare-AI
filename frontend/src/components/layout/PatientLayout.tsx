@@ -1,9 +1,10 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { PhoneCall } from "lucide-react";
+import { LanguageDropdown } from "../ui/LanguageDropdown";
 import {
   getPatientLanguageDirection,
-  getPatientLanguageName,
+
   getPatientStrings,
   normalizePatientLanguage,
   patientLanguageOptions,
@@ -57,22 +58,19 @@ export function PatientLayout({
             <a href="tel:112" className="underline">{text.layout.emergency}</a>
           </div>
           {showLanguageControl && (
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <span>{text.layout.changeLanguage}</span>
-              <select
-                aria-label={text.layout.languageAria}
-                dir={getPatientLanguageDirection(resolvedLanguage)}
+            <div className="flex w-full items-center gap-2 text-sm font-medium sm:w-auto">
+              <span className="shrink-0">{text.layout.changeLanguage}</span>
+              <LanguageDropdown
+                options={patientLanguageOptions}
                 value={resolvedLanguage}
-                onChange={(event) => onLanguageChange(normalizePatientLanguage(event.target.value))}
-                className="min-h-10 max-w-[min(58vw,22rem)] rounded-lg border border-white/40 bg-ink-800 px-2 text-white"
-              >
-                {patientLanguageOptions.map((option) => (
-                  <option key={option.code} value={option.code} className="bg-white text-ink-900" dir={option.rtl ? "rtl" : "ltr"}>
-                    {getPatientLanguageName(option.code, resolvedLanguage)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(value) => onLanguageChange(normalizePatientLanguage(value))}
+                label={text.layout.languageAria}
+                searchPlaceholder={text.language.searchPlaceholder}
+                betaLabel={text.language.beta}
+                noResults={text.language.noLanguageResults}
+                className="max-w-[min(62vw,24rem)] text-ink-900"
+              />
+            </div>
           )}
         </div>
       </div>

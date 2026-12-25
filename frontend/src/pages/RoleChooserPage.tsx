@@ -4,7 +4,7 @@ import { ArrowRight, PhoneCall, Stethoscope, User } from "lucide-react";
 import { Button, Modal } from "../components/ui";
 import { useAuth } from "../features/auth/AuthContext";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
-import { getSavedRole, setSavedRole } from "../lib/roleStorage";
+import { setSavedRole } from "../lib/roleStorage";
 
 
 const GREETINGS = ["नमस्कार", "नमस्ते", "Welcome", "வணக்கம்", "নমস্কার", "నమస్కారం"];
@@ -27,7 +27,6 @@ export function RoleChooserPage() {
     return saved === "lg" || saved === "xl" ? saved : "base";
   });
 
-  const savedRole = getSavedRole();
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -44,21 +43,6 @@ export function RoleChooserPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Immediate redirect if role is already remembered
-  useEffect(() => {
-    if (!savedRole) return;
-    if (savedRole === "patient") {
-      navigate("/patient", { replace: true });
-      return;
-    }
-    if (savedRole === "doctor" && !isLoading) {
-      if (user?.role === "doctor") {
-        navigate("/doctor", { replace: true });
-      } else {
-        navigate("/doctor/login", { replace: true });
-      }
-    }
-  }, [savedRole, isLoading, user, navigate]);
 
   const enterPatientFlow = () => {
     setChoiceError(null);
@@ -95,9 +79,6 @@ export function RoleChooserPage() {
     }
   };
 
-  if (savedRole) {
-    return null;
-  }
 
   return (
     <div className="relative min-h-screen flex flex-col bg-page-mesh text-ink-900 overflow-hidden">
