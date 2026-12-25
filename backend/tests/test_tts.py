@@ -133,7 +133,7 @@ def test_tts_unsupported_language_422(client: TestClient) -> None:
     fake = FakeTTSProvider()
     app.dependency_overrides[get_tts_provider_dep] = _override(fake)
     try:
-        res = client.post("/api/tts", json={"text": "Hello", "language": "ta-IN"})
+        res = client.post("/api/tts", json={"text": "Hello", "language": "sat-IN"})
         assert res.status_code == 422
         body = res.json()
         assert body.get("code") == "tts_language_unsupported"

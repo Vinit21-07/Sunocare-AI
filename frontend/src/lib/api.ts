@@ -16,6 +16,8 @@ export interface AuthUser {
   role: UserRole;
   is_guest?: boolean;
   access_code?: string | null;
+  speaking_language?: string | null;
+  interface_language?: string | null;
 }
 
 export interface RegisterPayload {
@@ -295,6 +297,7 @@ export interface PatientReplyResponse {
   text_language: string | null;
   translated_text: string | null;
   translated_language: string | null;
+  translation_failed?: boolean;
   advice_level: string | null;
   followup_text: string | null;
   notice: string;
@@ -519,6 +522,7 @@ export interface DoctorConsultationDetail {
   doctor_reply_text: string | null;
   doctor_reply_translated: string | null;
   doctor_reply_lang: string | null;
+  doctor_reply_translation_failed?: boolean;
   doctor_reply_source_lang?: string | null;
   doctor_reply_notice?: string;
   doctor_attested_at?: string | null;
@@ -794,6 +798,13 @@ export async function fetchPatientReplyFile(fileId: string): Promise<Blob> {
     throw new ApiError(response.status, "Reply file could not be loaded.");
   }
   return response.blob();
+}
+
+export async function setDoctorInterfaceLanguage(language: string): Promise<void> {
+  await requestJson<{ interface_language: string }>("/api/auth/interface-language", {
+    method: "PUT",
+    body: JSON.stringify({ language }),
+  });
 }
 
 export async function setDoctorSpeakingLanguage(language: string): Promise<void> {

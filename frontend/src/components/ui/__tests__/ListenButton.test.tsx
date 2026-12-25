@@ -135,6 +135,15 @@ describe("ListenButton", () => {
     });
   });
 
+  it("speaks patient read-aloud in the selected UI language", async () => {
+    const mockVoice = { lang: "mr-IN", name: "Marathi" } as unknown as SpeechSynthesisVoice;
+    (synthMock.getVoices as ReturnType<typeof vi.fn>).mockReturnValue([mockVoice]);
+    renderButton({ language: "mr-IN", uiLanguage: "mr-IN", ttsConfigured: false });
+    fireEvent.click(screen.getByRole("button", { name: /ऐका/i }));
+    await waitFor(() => expect(synthMock.speak).toHaveBeenCalledOnce());
+    expect(synthMock.speak.mock.calls[0][0].lang).toBe("mr-IN");
+  });
+
   it("falls through to device voice when ttsConfigured=true but code=ai_not_configured", async () => {
     vi.spyOn(api, "synthesizeSpeech").mockRejectedValue(
       new api.ApiError(503, "not configured", [], "ai_not_configured")
@@ -220,6 +229,7 @@ describe("StartWizardPage read-back gate", () => {
 
   async function advanceToReviewStep() {
     renderWizardProviders(<SimpleStartWizardPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "English" }));
     fireEvent.click(await screen.findByRole("button", { name: /continue/i }));
     fireEvent.click(await screen.findByLabelText(/i understand and agree to share this information/i));
     fireEvent.click(await screen.findByRole("button", { name: /continue/i }));

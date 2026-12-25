@@ -3,6 +3,7 @@ from typing import Final
 
 import httpx
 
+from app.core.languages import has_translation
 from app.providers.translate.base import (
     TranslationAuthError,
     TranslationProvider,
@@ -143,6 +144,8 @@ class SarvamTranslationProvider(TranslationProvider):
         target_lang: str,
     ) -> TranslationResult:
         """Translate text using sentence-based chunking and deterministic number checks."""
+        if not has_translation(source_lang) or not has_translation(target_lang):
+            raise TranslationUnavailable("Translation is not available for this language.")
         chunks = split_into_sentence_chunks(text, self._max_chunk_chars)
         translated_parts: list[str] = []
 

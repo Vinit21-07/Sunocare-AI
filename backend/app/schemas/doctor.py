@@ -85,6 +85,7 @@ class DoctorConsultationDetail(BaseModel):
     doctor_reply_text: str | None
     doctor_reply_translated: str | None
     doctor_reply_lang: str | None
+    doctor_reply_translation_failed: bool = False
     doctor_reply_source_lang: str | None = None
     doctor_reply_notice: str = FIXED_REPLY_NOTICE
     doctor_attested_at: datetime | None = None

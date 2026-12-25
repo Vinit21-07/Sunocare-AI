@@ -6,6 +6,7 @@ import { ToastProvider } from "../../components/ui";
 import { AuthProvider } from "../../features/auth/AuthContext";
 import { SimpleStartWizardPage } from "../SimpleStartWizardPage";
 import * as api from "../../lib/api";
+import { getPatientStrings } from "../../content/patientLanguage";
 
 function renderWizard() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -67,6 +68,7 @@ describe("simple patient start flow", () => {
     } as never);
 
     renderWizard();
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
     expect(aiStatusSpy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect(await screen.findByRole("heading", { name: /before you begin/i })).toBeInTheDocument();
@@ -93,9 +95,11 @@ describe("simple patient start flow", () => {
     expect(await screen.findByRole("heading", { name: /review before sending/i })).toBeInTheDocument();
     expect(screen.getByText("My head hurts.")).toBeInTheDocument();
     expect(screen.getByText("Asha")).toBeInTheDocument();
-    expect(screen.getAllByText(/Patient does not know/)).toHaveLength(2);
-    expect(screen.getAllByText("Patient said none")).toHaveLength(2);
-    expect(screen.getByText("Patient did not measure")).toBeInTheDocument();
+    expect(screen.getByText("I do not know my weight")).toBeInTheDocument();
+    expect(screen.getByText("I do not know my height")).toBeInTheDocument();
+    expect(screen.getByText("None known")).toBeInTheDocument();
+    expect(screen.getByText("Not taking any")).toBeInTheDocument();
+    expect(screen.getByText("Do not know / did not measure")).toBeInTheDocument();
     const sendButton = screen.getByRole("button", { name: /send to doctor/i });
     expect(sendButton).toBeDisabled();
 
@@ -114,5 +118,69 @@ describe("simple patient start flow", () => {
       }),
       readings: { measured_when: "not_measured" },
     }));
+  });
+
+  it.each([
+    { language: "hi-IN", chooserLabel: "Hindi|हिन्दी" },
+    { language: "mr-IN", chooserLabel: "Marathi|मराठी" },
+  ])("completes the patient flow in $language", async ({ language, chooserLabel }) => {
+    const labels = getPatientStrings(language);
+    vi.spyOn(api, "fetchCurrentUser").mockResolvedValue(null);
+    vi.spyOn(api, "startGuestSession").mockResolvedValue({ access_code: "ABCD2345", expires_at: "2026-12-26T10:00:00Z" });
+    vi.spyOn(api, "fetchAiStatus").mockResolvedValue({
+      stt: { available: false, provider: null, model: null },
+      translation_configured: false,
+      tts_configured: false,
+      tts: { available: false, provider: null, model: null, languages: [] },
+    });
+    vi.spyOn(api, "fetchIntakeFiles").mockResolvedValue([]);
+    vi.spyOn(api, "saveIntakeDraft").mockResolvedValue({
+      id: "consultation-1",
+      status: "draft",
+      access_code: "ABCD2345",
+      patient_language: language,
+      claimed_at: null,
+      transcript_original: null,
+      transcript_edited: null,
+      translation_en: null,
+      translation_provider: null,
+      symptoms: [],
+      body_areas: [],
+      duration_text: null,
+      severity: null,
+      allergies_text: null,
+      medicines_text: null,
+      helper_role: null,
+      consent_at: null,
+      submitted_at: null,
+      doctor_reply_text: null,
+      doctor_reply_translated: null,
+      doctor_reply_lang: null,
+      replied_at: null,
+    });
+    vi.spyOn(api, "patchIntakeDetails").mockResolvedValue({} as never);
+    vi.spyOn(api, "submitIntake").mockResolvedValue({
+      id: "consultation-1",
+      status: "submitted",
+      access_code: "ABCD2345",
+    } as never);
+
+    renderWizard();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(chooserLabel) }));
+    fireEvent.click(screen.getByRole("button", { name: labels.language.continue }));
+    expect(await screen.findByRole("heading", { name: labels.wizard.consentTitle })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: labels.wizard.consentAgree }));
+    fireEvent.click(screen.getByRole("button", { name: labels.common.continue }));
+    expect(await screen.findByRole("heading", { name: labels.wizard.speakTitle })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: labels.audio.typeInstead }));
+    fireEvent.change(screen.getByLabelText(labels.wizard.typeWords), { target: { value: "माझे डोके दुखते" } });
+    fireEvent.click(screen.getByRole("button", { name: labels.wizard.continueDetails }));
+    expect(await screen.findByRole("heading", { name: labels.wizard.detailsTitle })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: labels.wizard.review }));
+    expect(await screen.findByRole("heading", { name: labels.wizard.reviewTitle })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: labels.wizard.sendWithoutListening }));
+    fireEvent.click(screen.getByRole("button", { name: labels.wizard.send }));
+    expect(await screen.findByLabelText(labels.wizard.accessCode)).toHaveTextContent("ABCD-2345");
+    expect(document.documentElement.lang).toBe(language);
   });
 });

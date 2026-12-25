@@ -95,3 +95,5 @@ class UserResponse(BaseModel):
     role: UserRole
     is_guest: bool = False
     access_code: str | None = None
+    speaking_language: str | None = None
+    interface_language: str | None = None

@@ -1,0 +1,2 @@
+import type { PatientStrings } from "./patient.en";
+export const patientSd: Partial<PatientStrings> = { language: { label: "ٻولي", chooseTitle: "پنهنجي ٻولي چونڊيو", continue: "اڳتي وڌو", english: "انگريزي", hindi: "هندي", marathi: "مراٺي", beta: "بيٽا", searchPlaceholder: "ٻوليءَ جو نالو ڳوليو…", noLanguageResults: "ڪا ملندڙ ٻولي نه ملي.", textOnly: "هن ٻوليءَ لاءِ پڙهي ٻڌائڻ موجود ناهي. جواب لکيل صورت ۾ موجود آهي." } };

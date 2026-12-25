@@ -21,6 +21,7 @@ import {
   YAxis,
 } from "recharts";
 import { AppShell } from "../components/layout";
+import { getDoctorUi } from "../content/doctorUi";
 import {
   AIGeneratedBadge,
   Avatar,
@@ -110,12 +111,13 @@ export function DoctorDashboardPage() {
   };
 
   const fullName = data?.user.full_name ?? user?.full_name ?? "Doctor";
+  const t = getDoctorUi(user?.interface_language);
   const totalSubmissions14d =
     data?.activity.reduce((sum, item) => sum + item.submitted_count, 0) ?? 0;
 
   return (
     <AppShell
-      pageTitle="Doctor Dashboard"
+      pageTitle={t.dashboard.title}
       navItems={doctorNavItems}
       userName={fullName}
       userRole="doctor"
@@ -134,13 +136,13 @@ export function DoctorDashboardPage() {
           </svg>
           <div className="relative">
             <p className="text-caption font-semibold uppercase tracking-wider text-brand-100">
-              Clinician Workspace
+              {t.dashboard.workspace}
             </p>
             <h1 className="mt-1 font-display text-h1 font-extrabold tracking-tight text-white">
-              Welcome, {fullName}
+              {t.dashboard.welcome}, {fullName}
             </h1>
             <p className="mt-1 text-body text-brand-50">
-              Review submitted patient intake summaries and track recent activity.
+              {t.dashboard.intro}
             </p>
           </div>
         </div>
@@ -169,22 +171,22 @@ export function DoctorDashboardPage() {
           <>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard
-                label="Open queue"
+                label={t.dashboard.open}
                 value={data.counts.open}
                 icon={<Clock className="h-5 w-5" aria-hidden="true" />}
               />
               <StatCard
-                label="My patients"
+                label={t.dashboard.mine}
                 value={data.counts.mine}
                 icon={<ClipboardCheck className="h-5 w-5" aria-hidden="true" />}
               />
               <StatCard
-                label="Replied"
+                label={t.dashboard.replied}
                 value={data.counts.replied}
                 icon={<MessageSquare className="h-5 w-5" aria-hidden="true" />}
               />
               <StatCard
-                label="Total patients"
+                label={t.dashboard.total}
                 value={data.counts.patients}
                 icon={<Users className="h-5 w-5" aria-hidden="true" />}
               />
@@ -193,8 +195,8 @@ export function DoctorDashboardPage() {
             {/* Review Queue with Open / Mine / Replied tabs */}
             <Card>
               <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-h4 font-semibold text-ink-900">Consultations</h2>
-                <Badge variant="neutral">Auto-refreshes every 20s</Badge>
+                <h2 className="text-h4 font-semibold text-ink-900">{t.dashboard.consultations}</h2>
+                <Badge variant="neutral">{t.dashboard.autoRefresh}</Badge>
               </CardHeader>
               <CardBody className="space-y-4">
                 <Tabs

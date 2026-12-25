@@ -1,15 +1,25 @@
 import { useEffect, useRef, useState } from "react";
+
 import { ArrowLeft, ArrowRight, CheckCircle2, PhoneCall } from "lucide-react";
 import { Link } from "react-router-dom";
-import { AIGeneratedBadge, Alert, Badge, Button, Card, CardBody, Input, ListenButton } from "../components/ui";
-import { PageContainer, PublicLayout } from "../components/layout";
+import { Alert, Badge, Button, Card, CardBody, Input, ListenButton } from "../components/ui";
+import { PatientLayout } from "../components/layout/PatientLayout";
 import { formatAccessCode } from "../content/intakeTranslations";
+import {
+  formatPatientText,
+  formatPatientNumber,
+  getPatientLanguage,
+  getPatientLanguageName,
+  getPatientStrings,
+  patientLanguageOptions,
+  savePatientLanguage,
+  type PatientLanguage,
+} from "../content/patientLanguage";
 import { DictationButton } from "../features/audio/DictationButton";
 import { LongVoiceRecorder } from "../features/audio/LongVoiceRecorder";
 import type { ChunkRecorderStatus } from "../features/audio/useChunkedRecorder";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
 import {
-  ApiError,
   type IntakeDetailsData,
   confirmReadback,
   fetchCurrentUser,
@@ -24,22 +34,14 @@ import {
 
 type AgeGroup = NonNullable<NonNullable<IntakeDetailsData["about_you"]>["age_group"]>;
 
-const LANGUAGE_OPTIONS = [
-  { code: "en-IN", name: "English", native: "English" },
-  { code: "hi-IN", name: "Hindi", native: "हिन्दी" },
-  { code: "mr-IN", name: "Marathi", native: "मराठी" },
+const AGE_GROUP_KEYS: AgeGroup[] = [
+  "child_0_12",
+  "teen_13_17",
+  "adult_18_44",
+  "middle_45_64",
+  "senior_65_plus",
+  "prefer_not_to_say",
 ];
-
-const AGE_GROUPS: Array<{ value: AgeGroup; label: string }> = [
-  { value: "child_0_12", label: "0–12" },
-  { value: "teen_13_17", label: "13–17" },
-  { value: "adult_18_44", label: "18–44" },
-  { value: "middle_45_64", label: "45–64" },
-  { value: "senior_65_plus", label: "65+" },
-  { value: "prefer_not_to_say", label: "Prefer not to say" },
-];
-
-const ageGroupLabels = Object.fromEntries(AGE_GROUPS.map(({ value, label }) => [value, label])) as Record<AgeGroup, string>;
 
 type ExplicitAnswer = "" | "none" | "not_sure" | "yes" | "taking";
 
@@ -50,20 +52,22 @@ function saveExplicitAnswer(status: ExplicitAnswer, details: string, positiveLab
   return null;
 }
 
-function displayExplicitAnswer(status: ExplicitAnswer, details: string, positiveLabel: string): string {
-  if (status === "none") return "Patient said none";
-  if (status === "not_sure") return "Patient is not sure";
-  return saveExplicitAnswer(status, details, positiveLabel) ?? "Not stated";
+function displayExplicitAnswer(
+  status: ExplicitAnswer,
+  details: string,
+  positiveLabel: string,
+  labels: { none: string; notSure: string; notStated: string; detailsNotStated: string },
+): string {
+  if (status === "none") return labels.none;
+  if (status === "not_sure") return labels.notSure;
+  if (status === "yes" || status === "taking") return details.trim() || `${positiveLabel}; ${labels.detailsNotStated}`;
+  return labels.notStated;
 }
 
 export function SimpleStartWizardPage() {
-  useDocumentMeta({
-    title: "Start a consultation — SunoCare AI",
-    description: "Speak in your own words, review the details, and send them to a doctor.",
-  });
-
   const [step, setStep] = useState(1);
-  const [selectedLanguage, setSelectedLanguage] = useState("en-IN");
+  const [selectedLanguage, setSelectedLanguage] = useState<PatientLanguage>(() => getPatientLanguage() ?? "en-IN");
+  const [languageSearch, setLanguageSearch] = useState("");
   const [helpingSomeone, setHelpingSomeone] = useState(false);
   const [accessCode, setAccessCode] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
@@ -98,6 +102,23 @@ export function SimpleStartWizardPage() {
   const aiStatus = fetchAiStatus;
   const [ttsConfigured, setTtsConfigured] = useState(false);
   const [translationConfigured, setTranslationConfigured] = useState(false);
+  const text = getPatientStrings(selectedLanguage);
+
+  useDocumentMeta({
+    title: `SunoCare AI — ${text.wizard.speakTitle}`,
+    description: text.wizard.consentTitle,
+  });
+
+  useEffect(() => {
+    if (step > 1) savePatientLanguage(selectedLanguage);
+  }, [selectedLanguage, step]);
+
+  const changeLanguage = (language: PatientLanguage) => {
+    setSelectedLanguage(savePatientLanguage(language));
+    if (sessionReady) {
+      void saveIntakeDraft({ patient_language: language }).catch(() => setErrorMessage(getPatientStrings(language).wizard.errorDetails));
+    }
+  };
 
   useEffect(() => {
     if (!sessionReady) return;
@@ -114,10 +135,10 @@ export function SimpleStartWizardPage() {
       void saveIntakeDraft({
         transcript_original: transcriptOriginal,
         transcript_edited: transcriptEdited,
-      }).catch(() => setErrorMessage("Your words could not be autosaved. Please check your connection."));
+      }).catch(() => setErrorMessage(text.wizard.errorAutosave));
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [sessionReady, step, transcriptEdited, transcriptOriginal]);
+  }, [sessionReady, step, transcriptEdited, transcriptOriginal, text.wizard.errorAutosave]);
 
   useEffect(() => {
     if (!sessionReady || step !== 4) return;
@@ -128,10 +149,10 @@ export function SimpleStartWizardPage() {
           allergies_text: saveExplicitAnswer(allergiesStatus, allergiesText, "Yes"),
           medicines_text: saveExplicitAnswer(medicinesStatus, medicinesText, "Taking medicines"),
         }),
-      ]).catch(() => setErrorMessage("Your details could not be autosaved. Please check your connection."));
+      ]).catch(() => setErrorMessage(text.wizard.errorDetails));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [aboutYou, allergiesStatus, allergiesText, medicinesStatus, medicinesText, readings, sessionReady, step]);
+  }, [aboutYou, allergiesStatus, allergiesText, medicinesStatus, medicinesText, readings, sessionReady, step, text.wizard.errorDetails]);
 
   useEffect(() => {
     if (step !== 5 || !translationConfigured || selectedLanguage === "en-IN" || !transcriptOriginal.trim() || translationAttempted) return;
@@ -148,11 +169,13 @@ export function SimpleStartWizardPage() {
   }, [selectedLanguage, step, transcriptOriginal, translationAttempted, translationConfigured]);
 
   const beginSession = async (language: string) => {
+    const savedLanguage = savePatientLanguage(language);
+    setSelectedLanguage(savedLanguage);
+    const selectedText = getPatientStrings(savedLanguage);
     setErrorMessage(null);
     try {
       if (sessionReady) {
-        setSelectedLanguage(language);
-        await saveIntakeDraft({ patient_language: language, helper_role: helpingSomeone ? "caregiver" : "self" });
+        await saveIntakeDraft({ patient_language: savedLanguage, helper_role: helpingSomeone ? "caregiver" : "self" });
         setStep(2);
         return;
       }
@@ -162,17 +185,16 @@ export function SimpleStartWizardPage() {
         : null;
       const started = existingGuestCode
         ? { access_code: existingGuestCode }
-        : await startGuestSession(language);
-      setSelectedLanguage(language);
+        : await startGuestSession(savedLanguage);
       setAccessCode(started.access_code);
       setSessionReady(true);
       await saveIntakeDraft({
-        patient_language: language,
+        patient_language: savedLanguage,
         helper_role: helpingSomeone ? "caregiver" : "self",
       });
       setStep(2);
-    } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : "Could not start your consultation.");
+    } catch {
+      setErrorMessage(selectedText.wizard.errorStart);
     }
   };
 
@@ -183,7 +205,7 @@ export function SimpleStartWizardPage() {
       await saveIntakeDraft({ consent_accepted: true, voice_listen_consent: listenConsent });
       setStep(3);
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : "Could not save your consent.");
+      setErrorMessage(text.wizard.errorConsent);
     }
   };
 
@@ -196,11 +218,11 @@ export function SimpleStartWizardPage() {
 
   const continueFromSpeak = async () => {
     if (voiceSessionBusy) {
-      setErrorMessage("Finish your recording and wait for its parts to process before continuing.");
+      setErrorMessage(text.wizard.errorContinue);
       return;
     }
     if (!transcriptOriginal.trim() && !transcriptEdited.trim()) {
-      setErrorMessage("Please speak or type a few words before continuing.");
+      setErrorMessage(text.wizard.typeWords);
       return;
     }
     try {
@@ -210,7 +232,7 @@ export function SimpleStartWizardPage() {
       setErrorMessage(null);
       setStep(4);
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : "Could not save your words.");
+      setErrorMessage(text.wizard.errorWords);
     }
   };
 
@@ -221,32 +243,55 @@ export function SimpleStartWizardPage() {
   };
 
   const readingsSummary = readings.measured_when === "not_measured"
-    ? "Patient did not measure"
+    ? text.wizard.readingWhen.not_measured
     : [
         readings.temperature_value !== null && readings.temperature_value !== undefined
-          ? `Temperature ${readings.temperature_value} ${readings.temperature_unit ? `degrees ${readings.temperature_unit}` : "unit not stated"}`
+          ? `${text.wizard.temperature}: ${formatPatientNumber(readings.temperature_value, selectedLanguage)} ${readings.temperature_unit ? `°${readings.temperature_unit}` : text.common.notStated}`
           : null,
         readings.bp_systolic !== null && readings.bp_systolic !== undefined || readings.bp_diastolic !== null && readings.bp_diastolic !== undefined
-          ? `Blood pressure ${readings.bp_systolic ?? "not stated"} over ${readings.bp_diastolic ?? "not stated"} mmHg`
+          ? `${text.wizard.systolic}: ${readings.bp_systolic === null || readings.bp_systolic === undefined ? text.common.notStated : formatPatientNumber(readings.bp_systolic, selectedLanguage)}; ${text.wizard.diastolic}: ${readings.bp_diastolic === null || readings.bp_diastolic === undefined ? text.common.notStated : formatPatientNumber(readings.bp_diastolic, selectedLanguage)} ${text.wizard.pressureUnit}`
           : null,
-      ].filter(Boolean).join(", ") || "Not stated";
+      ].filter(Boolean).join("; ") || text.common.notStated;
+
+  const ageDisplay = aboutYou.age_years !== null && aboutYou.age_years !== undefined
+    ? formatPatientNumber(aboutYou.age_years, selectedLanguage)
+    : aboutYou.age_group ? text.wizard.ageGroups[aboutYou.age_group] : text.common.notStated;
+  const sexDisplay = aboutYou.sex ? text.wizard.sexOptions[aboutYou.sex] ?? text.common.notStated : text.common.notStated;
+  const allergyDisplay = displayExplicitAnswer(allergiesStatus, allergiesText, text.common.yes, {
+    none: text.wizard.allergiesOptions.none,
+    notSure: text.wizard.allergiesOptions.not_sure,
+    notStated: text.common.notStated,
+    detailsNotStated: text.common.notStated,
+  });
+  const medicineDisplay = displayExplicitAnswer(medicinesStatus, medicinesText, text.wizard.medicinesOptions.taking, {
+    none: text.wizard.medicinesOptions.none,
+    notSure: text.wizard.medicinesOptions.not_sure,
+    notStated: text.common.notStated,
+    detailsNotStated: text.common.notStated,
+  });
+  const weightDisplay = aboutYou.weight_kg !== null && aboutYou.weight_kg !== undefined
+    ? `${formatPatientNumber(aboutYou.weight_kg, selectedLanguage)} ${text.wizard.weightUnit}`
+    : aboutYou.weight_known === false ? text.wizard.dontKnowWeight : text.common.notStated;
+  const heightDisplay = aboutYou.height_cm !== null && aboutYou.height_cm !== undefined
+    ? `${formatPatientNumber(aboutYou.height_cm, selectedLanguage)} ${text.wizard.heightUnit}`
+    : aboutYou.height_known === false ? text.wizard.dontKnowHeight : text.common.notStated;
 
   const readbackText = [
     transcriptEdited.trim(),
-    `Name: ${aboutYou.preferred_name || "Not stated"}`,
-    `Age: ${aboutYou.age_years ?? (aboutYou.age_group ? ageGroupLabels[aboutYou.age_group] : "Not stated")}`,
-    `Sex: ${aboutYou.sex || "Not stated"}`,
-    `Weight: ${aboutYou.weight_kg !== null && aboutYou.weight_kg !== undefined ? `${aboutYou.weight_kg} kg` : aboutYou.weight_known === false ? "Patient does not know" : "Not stated"}`,
-    `Height: ${aboutYou.height_cm !== null && aboutYou.height_cm !== undefined ? `${aboutYou.height_cm} cm` : aboutYou.height_known === false ? "Patient does not know" : "Not stated"}`,
-    `Allergies: ${displayExplicitAnswer(allergiesStatus, allergiesText, "Yes")}`,
-    `Current medicines: ${displayExplicitAnswer(medicinesStatus, medicinesText, "Taking medicines")}`,
-    `Readings: ${readingsSummary}`,
+    `${text.wizard.name}: ${aboutYou.preferred_name || text.common.notStated}`,
+    `${text.wizard.ageLabel}: ${ageDisplay}`,
+    `${text.wizard.sexLabel}: ${sexDisplay}`,
+    `${text.wizard.weightLabel}: ${weightDisplay}`,
+    `${text.wizard.heightLabel}: ${heightDisplay}`,
+    `${text.wizard.allergiesLabel}: ${allergyDisplay}`,
+    `${text.wizard.medicinesLabel}: ${medicineDisplay}`,
+    `${text.wizard.readingsLabel}: ${readingsSummary}`,
   ].join(". ");
 
   const handleSend = async () => {
     if (isSubmitting || (!confirmReadbackGate && !sendWithoutListening)) return;
     if (readings.temperature_value !== null && readings.temperature_value !== undefined && !readings.temperature_unit) {
-      setErrorMessage("Choose °C or °F for the temperature, or clear the value.");
+      setErrorMessage(text.wizard.chooseTemperatureUnit);
       return;
     }
     setIsSubmitting(true);
@@ -271,27 +316,24 @@ export function SimpleStartWizardPage() {
       setAccessCode(submitted.access_code ?? accessCode);
       setStep(6);
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : "Could not send your consultation.");
+      setErrorMessage(text.wizard.errorSend);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const ageDisplay = aboutYou.age_years ?? (aboutYou.age_group ? ageGroupLabels[aboutYou.age_group] : "Not stated");
-  const sexDisplay = aboutYou.sex ? aboutYou.sex.replace(/_/g, " ") : "Not stated";
-
   return (
-    <PublicLayout breadcrumbLabel="Start">
-      <PageContainer maxWidth="md" className="py-6 sm:py-10">
+    <PatientLayout language={selectedLanguage} onLanguageChange={changeLanguage} showLanguageControl={step !== 1}>
+      <div className="mx-auto max-w-3xl">
         <div className="mb-5 flex items-center justify-between gap-3">
-          <Link to="/" className="text-lg font-bold text-brand-700">SunoCare AI</Link>
-          {step < 6 && <span className="text-sm font-semibold text-slate-500">Step {step} of 5</span>}
+          <span className="text-lg font-bold text-brand-700">SunoCare AI</span>
+          {step < 6 && <span className="text-sm font-semibold text-slate-500">{formatPatientText(text.common.step, { step, total: 5 }, selectedLanguage)}</span>}
         </div>
         <Alert variant="warning" className="mb-5">
           <div className="flex flex-wrap items-center gap-2">
             <PhoneCall className="h-4 w-4" aria-hidden="true" />
-            <strong>Emergency? <a href="tel:112" className="underline">Call 112 now.</a></strong>
-            <span>This app does not diagnose or prescribe.</span>
+            <strong><a href="tel:112" className="underline">{text.layout.emergency}</a></strong>
+            <span>{text.layout.safety}</span>
           </div>
         </Alert>
         {errorMessage && <Alert variant="danger" className="mb-5">{errorMessage}</Alert>}
@@ -299,22 +341,36 @@ export function SimpleStartWizardPage() {
         {step === 1 && (
           <Card className="rounded-3xl">
             <CardBody className="space-y-6 p-5 sm:p-8">
-              <h1 className="text-3xl font-bold text-slate-900">Choose your language</h1>
-              <div className="grid gap-3 sm:grid-cols-3">
-                {LANGUAGE_OPTIONS.map((language) => (
-                  <button key={language.code} type="button" onClick={() => setSelectedLanguage(language.code)}
-                    className={`min-h-20 rounded-2xl border-2 p-4 text-left ${selectedLanguage === language.code ? "border-sky-700 bg-sky-50" : "border-slate-200 bg-white"}`}>
-                    <span className="block text-xl font-bold">{language.native}</span>
-                    <span className="text-sm text-slate-600">{language.name}</span>
-                  </button>
-                ))}
-              </div>
+              <h1 className="text-3xl font-bold text-slate-900">{text.language.chooseTitle}</h1>
+              <label className="block space-y-2 font-semibold">
+                <span>{text.language.label}</span>
+                <input
+                  type="search"
+                  value={languageSearch}
+                  placeholder={text.language.searchPlaceholder}
+                  aria-label={text.language.searchPlaceholder}
+                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4"
+                  onChange={(event) => setLanguageSearch(event.target.value)}
+                />
+                <select
+                  aria-label={text.layout.languageAria}
+                  value={selectedLanguage}
+                  onChange={(event) => { setSelectedLanguage(event.target.value as PatientLanguage); setLanguageSearch(""); }}
+                  className="min-h-14 w-full rounded-xl border-2 border-slate-300 bg-white px-4 text-base"
+                >
+                  {patientLanguageOptions.filter((option) => `${option.native} ${option.english}`.toLocaleLowerCase().includes(languageSearch.trim().toLocaleLowerCase())).map((option) => (
+                    <option key={option.code} value={option.code} dir={option.rtl ? "rtl" : "ltr"}>
+                      {getPatientLanguageName(option.code, selectedLanguage)}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="flex min-h-14 items-center gap-3 rounded-2xl border border-slate-200 p-4 text-base font-medium">
                 <input type="checkbox" checked={helpingSomeone} onChange={(event) => setHelpingSomeone(event.target.checked)} className="h-5 w-5" />
-                I am helping someone
+                {text.wizard.helpingSomeone}
               </label>
               <Button size="lg" className="min-h-14 w-full" onClick={() => void beginSession(selectedLanguage)}>
-                Continue <ArrowRight className="ml-2 h-5 w-5" />
+                {text.language.continue} <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
             </CardBody>
           </Card>
@@ -323,19 +379,19 @@ export function SimpleStartWizardPage() {
         {step === 2 && (
           <Card className="rounded-3xl">
             <CardBody className="space-y-6 p-5 sm:p-8">
-              <button type="button" onClick={() => setStep(1)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> Back</button>
-              <h1 className="text-3xl font-bold text-slate-900">Before you begin</h1>
-              <p className="text-lg leading-8 text-slate-700">We collect your original words and only the optional basic details you choose to share, including an optional callback phone only if you allow a doctor to call. The doctor handling your case can review them. Transcription audio segments are not kept. Your full recording is stored only if you turn on the separate listen option; it and your consultation are deleted after 72 hours. AI transcription or translation may make mistakes, and your original words stay available to the doctor. SunoCare AI does not diagnose or prescribe. You can skip optional questions or stop at any time.</p>
+              <button type="button" onClick={() => setStep(1)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> {text.common.back}</button>
+              <h1 className="text-3xl font-bold text-slate-900">{text.wizard.consentTitle}</h1>
+              <p className="text-lg leading-8 text-slate-700">{text.wizard.consentText}</p>
               <label className="flex min-h-14 items-start gap-3 rounded-2xl border border-slate-200 p-4 text-base">
                 <input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} className="mt-1 h-5 w-5" />
-                <span>I understand and agree to share this information with a doctor.</span>
+                <span>{text.wizard.consentAgree}</span>
               </label>
               <label className="flex min-h-14 items-start gap-3 rounded-2xl border border-slate-200 p-4 text-base">
                 <input type="checkbox" checked={listenConsent} onChange={(event) => setListenConsent(event.target.checked)} className="mt-1 h-5 w-5" />
-                <span>Let the doctor listen to my recording (deleted after 72 hours). <span className="block text-sm text-slate-600">Optional. Off unless you choose it.</span></span>
+                <span>{text.wizard.recordingConsent} <span className="block text-sm text-slate-600">{text.wizard.recordingConsentNote}</span></span>
               </label>
               <Button size="lg" disabled={!consentAccepted} className="min-h-14 w-full" onClick={() => void saveConsent()}>
-                Continue <ArrowRight className="ml-2 h-5 w-5" />
+                {text.common.continue} <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
             </CardBody>
           </Card>
@@ -344,8 +400,8 @@ export function SimpleStartWizardPage() {
         {step === 3 && (
           <Card className="rounded-3xl">
             <CardBody className="space-y-5 p-4 sm:p-7">
-              <button type="button" onClick={() => setStep(2)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> Back</button>
-              <h1 className="text-3xl font-bold text-slate-900">Tell us in your own words</h1>
+              <button type="button" onClick={() => setStep(2)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> {text.common.back}</button>
+              <h1 className="text-3xl font-bold text-slate-900">{text.wizard.speakTitle}</h1>
               <LongVoiceRecorder
                 mode="patient"
                 language={selectedLanguage}
@@ -357,15 +413,15 @@ export function SimpleStartWizardPage() {
               />
               {typeInstead && (
                 <div className="space-y-2">
-                  <label htmlFor="type-problem" className="font-semibold">Type your words instead</label>
+                  <label htmlFor="type-problem" className="font-semibold">{text.wizard.typeWords}</label>
                   <textarea id="type-problem" rows={5} value={transcriptEdited} onChange={(event) => setTranscriptEdited(event.target.value)} className="w-full rounded-2xl border border-slate-300 p-4" />
                 </div>
               )}
-              {voiceSessionBusy && <p className="text-center text-sm text-slate-600">Finish the recording and wait for processing before continuing.</p>}
+              {voiceSessionBusy && <p className="text-center text-sm text-slate-600">{text.wizard.waitForRecording}</p>}
               <Button size="lg" className="min-h-14 w-full" disabled={voiceSessionBusy} onClick={() => void continueFromSpeak()}>
-                Continue to basic details <ArrowRight className="ml-2 h-5 w-5" />
+                {text.wizard.continueDetails} <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
-              {accessCode && <p className="text-center text-sm text-slate-500">Your draft is saved automatically.</p>}
+              {accessCode && <p className="text-center text-sm text-slate-500">{text.wizard.autosaved}</p>}
             </CardBody>
           </Card>
         )}
@@ -373,55 +429,55 @@ export function SimpleStartWizardPage() {
         {step === 4 && (
           <Card className="rounded-3xl">
             <CardBody className="space-y-5 p-5 sm:p-8">
-              <button type="button" onClick={() => setStep(3)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> Back</button>
-              <h1 className="text-3xl font-bold text-slate-900">A few basic details</h1>
-              <Input label="Preferred name (optional)" value={aboutYou.preferred_name ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, preferred_name: event.target.value || null })} />
+              <button type="button" onClick={() => setStep(3)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> {text.common.back}</button>
+              <h1 className="text-3xl font-bold text-slate-900">{text.wizard.detailsTitle}</h1>
+              <Input label={text.wizard.preferredName} value={aboutYou.preferred_name ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, preferred_name: event.target.value || null })} />
               <div className="space-y-2">
-                <Input id="age-years" label="Age (optional)" type="number" min={0} max={120} value={aboutYou.age_years ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, age_years: event.target.value ? Number(event.target.value) : null, age_group: null })} placeholder="Enter age or choose an age group" />
+                <Input id="age-years" label={text.wizard.age} type="number" min={0} max={120} value={aboutYou.age_years ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, age_years: event.target.value ? Number(event.target.value) : null, age_group: null })} placeholder={text.wizard.agePlaceholder} />
                 <div className="flex flex-wrap gap-2">
-                  {AGE_GROUPS.map((group) => (
-                    <button key={group.value} type="button" aria-pressed={aboutYou.age_group === group.value} onClick={() => setAboutYou({ ...aboutYou, age_years: null, age_group: group.value })} className={`min-h-11 rounded-full border px-4 ${aboutYou.age_group === group.value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
-                      {group.label}
+                  {AGE_GROUP_KEYS.map((group) => (
+                    <button key={group} type="button" aria-pressed={aboutYou.age_group === group} onClick={() => setAboutYou({ ...aboutYou, age_years: null, age_group: group })} className={`min-h-11 rounded-full border px-4 ${aboutYou.age_group === group ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
+                      {text.wizard.ageGroups[group]}
                     </button>
                   ))}
                 </div>
               </div>
               <fieldset className="space-y-2">
-                <legend className="font-semibold">Sex (optional)</legend>
+                <legend className="font-semibold">{text.wizard.sex}</legend>
                 <div className="flex flex-wrap gap-2">
-                  {[["female", "Female"], ["male", "Male"], ["other", "Other"], ["prefer_not_to_say", "Prefer not to say"]].map(([value, label]) => (
+                  {(["female", "male", "other", "prefer_not_to_say"] as const).map((value) => (
                     <button key={value} type="button" aria-pressed={aboutYou.sex === value} onClick={() => setAboutYou({ ...aboutYou, sex: value as NonNullable<typeof aboutYou.sex> })} className={`min-h-11 rounded-full border px-4 ${aboutYou.sex === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
-                      {label}
+                      {text.wizard.sexOptions[value]}
                     </button>
                   ))}
                 </div>
               </fieldset>
-              <Input label="Weight in kg (optional)" type="number" min={1} max={350} value={aboutYou.weight_kg ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, weight_kg: event.target.value ? Number(event.target.value) : null, weight_known: event.target.value ? true : null })} />
+              <Input label={text.wizard.weight} type="number" min={1} max={350} value={aboutYou.weight_kg ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, weight_kg: event.target.value ? Number(event.target.value) : null, weight_known: event.target.value ? true : null })} />
               <button type="button" aria-pressed={aboutYou.weight_known === false} onClick={() => setAboutYou({ ...aboutYou, weight_kg: null, weight_known: false })} className={`min-h-11 w-fit rounded-full border px-4 ${aboutYou.weight_known === false ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
-                I do not know my weight
+                {text.wizard.dontKnowWeight}
               </button>
-              <Input label="Height in cm (optional)" type="number" min={30} max={260} value={aboutYou.height_cm ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, height_cm: event.target.value ? Number(event.target.value) : null, height_known: event.target.value ? true : null })} />
+              <Input label={text.wizard.height} type="number" min={30} max={260} value={aboutYou.height_cm ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, height_cm: event.target.value ? Number(event.target.value) : null, height_known: event.target.value ? true : null })} />
               <button type="button" aria-pressed={aboutYou.height_known === false} onClick={() => setAboutYou({ ...aboutYou, height_cm: null, height_known: false })} className={`min-h-11 w-fit rounded-full border px-4 ${aboutYou.height_known === false ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
-                I do not know my height
+                {text.wizard.dontKnowHeight}
               </button>
               <label className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 p-3">
                 <input type="checkbox" checked={Boolean(aboutYou.callback_consent)} onChange={(event) => setAboutYou({ ...aboutYou, callback_consent: event.target.checked, callback_phone: event.target.checked ? aboutYou.callback_phone : null })} className="h-5 w-5" />
-                Doctor may call me
+                {text.wizard.doctorMayCall}
               </label>
-              {aboutYou.callback_consent && <Input label="Callback phone (optional)" type="tel" value={aboutYou.callback_phone ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, callback_phone: event.target.value || null })} placeholder="10-digit Indian mobile number" />}
+              {aboutYou.callback_consent && <Input label={text.wizard.callbackPhone} type="tel" value={aboutYou.callback_phone ?? ""} onChange={(event) => setAboutYou({ ...aboutYou, callback_phone: event.target.value || null })} placeholder={text.wizard.phonePlaceholder} />}
 
               <fieldset className="space-y-3 rounded-2xl border border-slate-200 p-4">
-                <legend className="px-1 font-semibold">Allergies (optional)</legend>
+                <legend className="px-1 font-semibold">{text.wizard.allergies}</legend>
                 <div className="flex flex-wrap gap-2">
-                  {[["none", "None known"], ["yes", "Yes"], ["not_sure", "Not sure"]].map(([value, label]) => (
+                  {(["none", "yes", "not_sure"] as const).map((value) => (
                     <button key={value} type="button" aria-pressed={allergiesStatus === value} onClick={() => { const next = value as ExplicitAnswer; setAllergiesStatus(next); if (next !== "yes") setAllergiesText(""); }} className={`min-h-11 rounded-full border px-5 ${allergiesStatus === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
-                      {label}
+                      {text.wizard.allergiesOptions[value]}
                     </button>
                   ))}
                 </div>
                 {allergiesStatus === "yes" && (
                   <div className="space-y-2">
-                    <label htmlFor="allergy-details" className="block text-sm font-medium">What should the doctor know? (optional)</label>
+                    <label htmlFor="allergy-details" className="block text-sm font-medium">{text.wizard.allergyDetails}</label>
                     <textarea ref={allergyFieldRef} id="allergy-details" rows={2} value={allergiesText} onChange={(event) => setAllergiesText(event.target.value)} className="w-full rounded-xl border border-slate-300 p-3" />
                     <DictationButton field={allergyFieldRef} language={selectedLanguage} value={allergiesText} onChange={setAllergiesText} />
                   </div>
@@ -429,17 +485,17 @@ export function SimpleStartWizardPage() {
               </fieldset>
 
               <fieldset className="space-y-3 rounded-2xl border border-slate-200 p-4">
-                <legend className="px-1 font-semibold">Current medicines (optional)</legend>
+                <legend className="px-1 font-semibold">{text.wizard.medicines}</legend>
                 <div className="flex flex-wrap gap-2">
-                  {[["none", "Not taking any"], ["taking", "Taking medicines"], ["not_sure", "Not sure"]].map(([value, label]) => (
+                  {(["none", "taking", "not_sure"] as const).map((value) => (
                     <button key={value} type="button" aria-pressed={medicinesStatus === value} onClick={() => { const next = value as ExplicitAnswer; setMedicinesStatus(next); if (next !== "taking") setMedicinesText(""); }} className={`min-h-11 rounded-full border px-5 ${medicinesStatus === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
-                      {label}
+                      {text.wizard.medicinesOptions[value]}
                     </button>
                   ))}
                 </div>
                 {medicinesStatus === "taking" && (
                   <div className="space-y-2">
-                    <label htmlFor="current-medicines" className="block text-sm font-medium">What are you taking? (optional)</label>
+                    <label htmlFor="current-medicines" className="block text-sm font-medium">{text.wizard.medicineDetails}</label>
                     <textarea ref={medicineFieldRef} id="current-medicines" rows={2} value={medicinesText} onChange={(event) => setMedicinesText(event.target.value)} className="w-full rounded-xl border border-slate-300 p-3" />
                     <DictationButton field={medicineFieldRef} language={selectedLanguage} value={medicinesText} onChange={setMedicinesText} />
                   </div>
@@ -447,37 +503,37 @@ export function SimpleStartWizardPage() {
               </fieldset>
 
               <fieldset className="space-y-4 rounded-2xl border border-slate-200 p-4">
-                <legend className="px-1 font-semibold">Optional readings you have already measured</legend>
-                <p className="text-sm text-slate-600">We show the values and units only; no interpretation is provided.</p>
+                <legend className="px-1 font-semibold">{text.wizard.readings}</legend>
+                <p className="text-sm text-slate-600">{text.wizard.readingsNote}</p>
                 <div className="flex flex-wrap gap-2">
-                  {[["today", "Today"], ["yesterday", "Yesterday"], ["earlier", "Earlier"], ["not_measured", "Don’t know / did not measure"]].map(([value, label]) => (
+                  {(["today", "yesterday", "earlier", "not_measured"] as const).map((value) => (
                     <button key={value} type="button" aria-pressed={readings.measured_when === value} onClick={() => {
                       if (value === "not_measured") setReadings({ measured_when: "not_measured" });
                       else setReadings({ ...readings, measured_when: value as NonNullable<IntakeDetailsData["readings"]>["measured_when"] });
                     }} className={`min-h-11 rounded-full border px-4 ${readings.measured_when === value ? "border-sky-700 bg-sky-100 text-sky-900" : "border-slate-300"}`}>
-                      {label}
+                      {text.wizard.readingWhen[value]}
                     </button>
                   ))}
                 </div>
                 {readings.measured_when !== "not_measured" && (
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <p className="text-sm font-medium">Temperature unit (optional)</p>
-                      <div className="flex gap-2" role="group" aria-label="Temperature unit">
+                      <p className="text-sm font-medium">{text.wizard.temperatureUnit}</p>
+                      <div className="flex gap-2" role="group" aria-label={text.wizard.temperatureUnit}>
                         {[["C", "°C"], ["F", "°F"]].map(([unit, label]) => (
                           <button key={unit} type="button" aria-pressed={readings.temperature_unit === unit} onClick={() => setReadings({ ...readings, temperature_unit: unit as "C" | "F" })} className={`min-h-10 rounded-full border px-4 ${readings.temperature_unit === unit ? "border-sky-700 bg-sky-100" : "border-slate-300"}`}>{label}</button>
                         ))}
                       </div>
-                      <Input label="Temperature value (optional)" type="number" step="0.1" disabled={!readings.temperature_unit} value={readings.temperature_value ?? ""} onChange={(event) => setReadings({ ...readings, temperature_value: event.target.value ? Number(event.target.value) : null, measured_when: readings.measured_when === "not_measured" ? null : readings.measured_when })} />
+                      <Input label={text.wizard.temperature} type="number" step="0.1" disabled={!readings.temperature_unit} value={readings.temperature_value ?? ""} onChange={(event) => setReadings({ ...readings, temperature_value: event.target.value ? Number(event.target.value) : null, measured_when: readings.measured_when === "not_measured" ? null : readings.measured_when })} />
                     </div>
-                    <Input label="Blood pressure — top (systolic mmHg, optional)" type="number" step="1" value={readings.bp_systolic ?? ""} onChange={(event) => setReadings({ ...readings, bp_systolic: event.target.value ? Number(event.target.value) : null })} />
-                    <Input label="Blood pressure — bottom (diastolic mmHg, optional)" type="number" step="1" value={readings.bp_diastolic ?? ""} onChange={(event) => setReadings({ ...readings, bp_diastolic: event.target.value ? Number(event.target.value) : null })} />
+                    <Input label={text.wizard.systolic} type="number" step="1" value={readings.bp_systolic ?? ""} onChange={(event) => setReadings({ ...readings, bp_systolic: event.target.value ? Number(event.target.value) : null })} />
+                    <Input label={text.wizard.diastolic} type="number" step="1" value={readings.bp_diastolic ?? ""} onChange={(event) => setReadings({ ...readings, bp_diastolic: event.target.value ? Number(event.target.value) : null })} />
                   </div>
                 )}
               </fieldset>
 
               <Button size="lg" className="min-h-14 w-full" onClick={() => void continueFromDetails()}>
-                Review <ArrowRight className="ml-2 h-5 w-5" />
+                {text.wizard.review} <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
             </CardBody>
           </Card>
@@ -486,64 +542,64 @@ export function SimpleStartWizardPage() {
         {step === 5 && (
           <Card className="rounded-3xl">
             <CardBody className="space-y-5 p-5 sm:p-8">
-              <button type="button" onClick={() => setStep(4)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> Back</button>
+              <button type="button" onClick={() => setStep(4)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> {text.common.back}</button>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="text-3xl font-bold text-slate-900">Review before sending</h1>
-                <Badge variant="info">Patient-reported, not verified</Badge>
+                <h1 className="text-3xl font-bold text-slate-900">{text.wizard.reviewTitle}</h1>
+                <Badge variant="info">{text.common.patientReported}</Badge>
               </div>
               <section className="space-y-3 rounded-2xl bg-slate-50 p-4">
-                <h2 className="text-lg font-bold">Your words</h2>
-                <p className="whitespace-pre-wrap text-slate-800">{transcriptOriginal || "Not stated"}</p>
-                {transcriptEdited !== transcriptOriginal && <p className="whitespace-pre-wrap border-t border-slate-200 pt-3 text-slate-700"><strong>Your edited version:</strong> {transcriptEdited}</p>}
-                {translationLoading && <p className="text-sm text-slate-600">Preparing an English translation…</p>}
-                {translationEn && <div className="border-t border-slate-200 pt-3"><AIGeneratedBadge /><p className="mt-2 whitespace-pre-wrap">{translationEn}</p><p className="text-xs text-slate-500">AI-generated translation{translationProvider ? ` · ${translationProvider}` : ""}; original words are kept above.</p></div>}
-                {translationError && <p className="text-sm text-slate-600">English translation is not available. Your original words will still be sent.</p>}
+                <h2 className="text-lg font-bold">{text.wizard.words}</h2>
+                <p className="whitespace-pre-wrap text-slate-800">{transcriptOriginal || text.common.notStated}</p>
+                {transcriptEdited !== transcriptOriginal && <p className="whitespace-pre-wrap border-t border-slate-200 pt-3 text-slate-700"><strong>{text.wizard.editedWords}</strong> {transcriptEdited}</p>}
+                {translationLoading && <p className="text-sm text-slate-600">{text.wizard.translationLoading}</p>}
+                {translationEn && <div className="border-t border-slate-200 pt-3"><Badge variant="info">{text.wizard.translationLabel}</Badge><p className="mt-2 whitespace-pre-wrap">{translationEn}</p><p className="text-xs text-slate-500">{text.wizard.translationNote}</p></div>}
+                {translationError && <p className="text-sm text-slate-600">{text.wizard.translationUnavailable}</p>}
               </section>
               <section className="grid gap-3 rounded-2xl border border-slate-200 p-4 sm:grid-cols-2">
-                <h2 className="text-lg font-bold sm:col-span-2">Basic details</h2>
-                <p><strong>Name:</strong> {aboutYou.preferred_name || "Not stated"}</p>
-                <p><strong>Age:</strong> {ageDisplay}</p>
-                <p><strong>Sex:</strong> {sexDisplay}</p>
-                <p><strong>Weight:</strong> {aboutYou.weight_kg !== null && aboutYou.weight_kg !== undefined ? `${aboutYou.weight_kg} kg` : aboutYou.weight_known === false ? "Patient does not know" : "Not stated"}</p>
-                <p><strong>Height:</strong> {aboutYou.height_cm !== null && aboutYou.height_cm !== undefined ? `${aboutYou.height_cm} cm` : aboutYou.height_known === false ? "Patient does not know" : "Not stated"}</p>
-                <p><strong>Callback:</strong> {aboutYou.callback_consent && aboutYou.callback_phone ? aboutYou.callback_phone : aboutYou.callback_consent === false ? "Patient did not allow a call" : "Not stated"}</p>
-                <p className="sm:col-span-2"><strong>Allergies:</strong> {displayExplicitAnswer(allergiesStatus, allergiesText, "Yes")}</p>
-                <p className="sm:col-span-2"><strong>Current medicines:</strong> {displayExplicitAnswer(medicinesStatus, medicinesText, "Taking medicines")}</p>
-                <p className="sm:col-span-2"><strong>Readings:</strong> {readingsSummary}</p>
+                <h2 className="text-lg font-bold sm:col-span-2">{text.wizard.basicDetails}</h2>
+                <p><strong>{text.wizard.name}:</strong> {aboutYou.preferred_name || text.common.notStated}</p>
+                <p><strong>{text.wizard.ageLabel}:</strong> {ageDisplay}</p>
+                <p><strong>{text.wizard.sexLabel}:</strong> {sexDisplay}</p>
+                <p><strong>{text.wizard.weightLabel}:</strong> {weightDisplay}</p>
+                <p><strong>{text.wizard.heightLabel}:</strong> {heightDisplay}</p>
+                <p><strong>{text.wizard.callback}:</strong> {aboutYou.callback_consent && aboutYou.callback_phone ? aboutYou.callback_phone : aboutYou.callback_consent === false ? text.wizard.callbackNotAllowed : text.common.notStated}</p>
+                <p className="sm:col-span-2"><strong>{text.wizard.allergiesLabel}:</strong> {allergyDisplay}</p>
+                <p className="sm:col-span-2"><strong>{text.wizard.medicinesLabel}:</strong> {medicineDisplay}</p>
+                <p className="sm:col-span-2"><strong>{text.wizard.readingsLabel}:</strong> {readingsSummary}</p>
               </section>
 
               <section className="space-y-3 rounded-2xl border border-sky-100 p-4">
-                <h2 className="text-lg font-bold">Listen to the read-back</h2>
-                <ListenButton text={readbackText} language={selectedLanguage} ttsConfigured={ttsConfigured} onPlaybackComplete={() => setHeardReadback(true)} />
+                <h2 className="text-lg font-bold">{text.wizard.readBack}</h2>
+                <ListenButton text={readbackText} language={selectedLanguage} uiLanguage={selectedLanguage} ttsConfigured={ttsConfigured} onPlaybackComplete={() => setHeardReadback(true)} />
                 <label className="flex min-h-12 items-center gap-3 text-sm">
                   <input type="checkbox" disabled={!heardReadback} checked={confirmReadbackGate} onChange={(event) => setConfirmReadbackGate(event.target.checked)} className="h-5 w-5" />
-                  I listened to the read-back
+                  {text.wizard.listenConfirmed}
                 </label>
                 <label className="flex min-h-12 items-center gap-3 text-sm">
                   <input type="checkbox" checked={sendWithoutListening} onChange={(event) => setSendWithoutListening(event.target.checked)} className="h-5 w-5" />
-                  Send without listening
+                  {text.wizard.sendWithoutListening}
                 </label>
                 <button type="button" className="min-h-10 text-sm font-semibold text-sky-800 underline" onClick={() => {
                   setHeardReadback(false);
                   setConfirmReadbackGate(false);
                   setStep(3);
                 }}>
-                  Something is wrong — go back to edit
+                  {text.wizard.editWords}
                 </button>
               </section>
 
 
               {listenConsent && patientFullRecording && !voiceUploaded && !sendWithoutVoice && (
-                <p className="text-sm text-slate-600">Your recording will be uploaded only because you chose to let the doctor listen. It is deleted after 72 hours.</p>
+                <p className="text-sm text-slate-600">{text.wizard.recordingWillUpload}</p>
               )}
               {listenConsent && patientFullRecording && !voiceUploaded && (
                 <label className="flex min-h-12 items-center gap-3 text-sm">
                   <input type="checkbox" checked={sendWithoutVoice} onChange={(event) => setSendWithoutVoice(event.target.checked)} className="h-5 w-5" />
-                  If the recording upload fails, send my words without the audio
+                  {text.wizard.sendWithoutAudio}
                 </label>
               )}
               <Button size="lg" className="min-h-14 w-full" disabled={isSubmitting || (!confirmReadbackGate && !sendWithoutListening)} loading={isSubmitting} onClick={() => void handleSend()}>
-                Send to doctor <ArrowRight className="ml-2 h-5 w-5" />
+                {isSubmitting ? text.wizard.sending : text.wizard.send} <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
             </CardBody>
           </Card>
@@ -553,15 +609,15 @@ export function SimpleStartWizardPage() {
           <Card className="rounded-3xl">
             <CardBody className="space-y-5 p-6 text-center sm:p-10">
               <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-100"><CheckCircle2 className="h-8 w-8 text-emerald-700" /></div>
-              <h1 className="text-3xl font-bold">Your words have been sent</h1>
-              <p className="text-slate-700">Keep this access code to check your doctor&apos;s reply.</p>
-              <p className="rounded-2xl bg-slate-100 px-5 py-4 font-mono text-3xl font-bold tracking-widest" aria-label="Access code">{formatAccessCode(accessCode)}</p>
-              <Button variant="secondary" size="lg" className="min-h-14 w-full" onClick={() => window.print()}>Print this code</Button>
-              <Link to="/track" className="inline-flex min-h-12 items-center font-semibold text-sky-800 underline">Check doctor&apos;s reply</Link>
+              <h1 className="text-3xl font-bold">{text.wizard.doneTitle}</h1>
+              <p className="text-slate-700">{text.wizard.doneText}</p>
+              <p className="rounded-2xl bg-slate-100 px-5 py-4 font-mono text-3xl font-bold tracking-widest" aria-label={text.wizard.accessCode}>{formatAccessCode(accessCode)}</p>
+              <Button variant="secondary" size="lg" className="min-h-14 w-full" onClick={() => window.print()}>{text.wizard.printCode}</Button>
+              <Link to="/track" className="inline-flex min-h-12 items-center font-semibold text-sky-800 underline">{text.wizard.checkReply}</Link>
             </CardBody>
           </Card>
         )}
-      </PageContainer>
-    </PublicLayout>
+      </div>
+    </PatientLayout>
   );
 }

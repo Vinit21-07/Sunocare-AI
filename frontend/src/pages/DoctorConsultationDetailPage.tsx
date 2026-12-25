@@ -31,6 +31,7 @@ import {
 } from "../components/ui";
 import { doctorNavItems } from "../config/navigation";
 import { getSymptomLabel } from "../content/intakeTranslations";
+import { getDoctorUi } from "../content/doctorUi";
 import { DictationButton } from "../features/audio/DictationButton";
 import { useAuth } from "../features/auth/AuthContext";
 import {
@@ -41,6 +42,7 @@ import {
   fetchDoctorConsultationDetail,
   getDoctorFileUrl,
   replyToConsultation,
+  uploadDoctorReplyFile,
   setDoctorSpeakingLanguage,
   translateText,
 } from "../lib/api";
@@ -99,14 +101,20 @@ export function DoctorConsultationDetailPage() {
   const { toast } = useToast();
 
   const [replyText, setReplyText] = useState("");
+  const [replyFiles, setReplyFiles] = useState<Array<{ id: string; file: File; kind: "rx_voice" | "rx_image" }>>([]);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [confirmedInstructions, setConfirmedInstructions] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
   const [previewTranslation, setPreviewTranslation] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [doctorCaseTranslation, setDoctorCaseTranslation] = useState<{ translated_text: string } | null>(null);
+  const [doctorCaseTranslationFailed, setDoctorCaseTranslationFailed] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [copiedCase, setCopiedCase] = useState(false);
-  const [doctorLanguage, setDoctorLanguage] = useState(() => {
-    const saved = window.localStorage.getItem("doctor-speaking-language");
-    return saved === "hi-IN" || saved === "mr-IN" ? saved : "en-IN";
-  });
+  const [doctorLanguage, setDoctorLanguage] = useState("en-IN");
+  const [doctorUiLanguage, setDoctorUiLanguage] = useState("en-IN");
   const [attested, setAttested] = useState(false);
   const replyRef = useRef<HTMLTextAreaElement>(null);
 
@@ -126,9 +134,32 @@ export function DoctorConsultationDetailPage() {
   }, [data]);
 
   useEffect(() => {
-    window.localStorage.setItem("doctor-speaking-language", doctorLanguage);
+    const source = data?.patient_language ?? "en-IN";
+    if (!data?.transcript_original?.trim() || source === doctorLanguage) {
+      setDoctorCaseTranslation(null);
+      setDoctorCaseTranslationFailed(false);
+      return;
+    }
+    let cancelled = false;
+    void translateText({ text: data.transcript_original, source_language: source, target_language: doctorLanguage })
+      .then((result) => { if (!cancelled) { setDoctorCaseTranslation(result); setDoctorCaseTranslationFailed(false); } })
+      .catch(() => { if (!cancelled) { setDoctorCaseTranslation(null); setDoctorCaseTranslationFailed(true); } });
+    return () => { cancelled = true; };
+  }, [data?.id, data?.transcript_original, data?.patient_language, doctorLanguage]);
+
+  useEffect(() => {
+    if (user?.speaking_language) setDoctorLanguage(user.speaking_language);
+    if (user?.interface_language) setDoctorUiLanguage(user.interface_language);
+  }, [user?.speaking_language, user?.interface_language]);
+
+  useEffect(() => {
     void setDoctorSpeakingLanguage(doctorLanguage).catch(() => undefined);
   }, [doctorLanguage]);
+
+  useEffect(() => {
+    document.documentElement.lang = doctorUiLanguage;
+    document.documentElement.dir = ["ur-IN", "sd-IN", "ks-IN"].includes(doctorUiLanguage) ? "rtl" : "ltr";
+  }, [doctorUiLanguage]);
 
   const invalidateAll = async () => {
     await queryClient.invalidateQueries({ queryKey: ["doctor"] });
@@ -157,7 +188,7 @@ export function DoctorConsultationDetailPage() {
         translatedText: previewTranslation,
         translatedLanguage: previewTranslation ? patientLang : null,
         attested,
-        fileIds: [],
+        fileIds: replyFiles.map((file) => file.id),
       });
     },
     onSuccess: async () => {
@@ -173,6 +204,57 @@ export function DoctorConsultationDetailPage() {
     },
   });
 
+  const handleReplyFile = async (file: File, kind: "rx_voice" | "rx_image") => {
+    if (!id || !isClaimedByMe) return;
+    setUploadingFiles(true);
+    try {
+      const uploaded = await uploadDoctorReplyFile(id, file, kind, file.name);
+      setReplyFiles((current) => [...current, { id: uploaded.id, file, kind }]);
+      setConfirmedInstructions(false);
+    } catch (err) {
+      toast({ title: "Could not upload attachment", description: err instanceof ApiError ? err.message : "Please try another file.", variant: "danger" });
+    } finally {
+      setUploadingFiles(false);
+    }
+  };
+
+  const startReplyRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast({ title: "Voice recording is not supported in this browser", variant: "danger" });
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const supportedType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, supportedType ? { mimeType: supportedType } : undefined);
+      recordedChunksRef.current = [];
+      recorder.ondataavailable = (event) => { if (event.data.size) recordedChunksRef.current.push(event.data); };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        if (!blob.size) return;
+        if (blob.size > 8 * 1024 * 1024) {
+          toast({ title: "Voice message is larger than 8 MB", variant: "danger" });
+          return;
+        }
+        const ext = blob.type.includes("mp4") ? "m4a" : "webm";
+        const recordedFile = new File([blob], `doctor-reply.${ext}`, { type: blob.type });
+        void handleReplyFile(recordedFile, "rx_voice");
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      toast({ title: "Microphone access was not available", variant: "danger" });
+    }
+  };
+
+  const stopReplyRecording = () => {
+    if (recorderRef.current?.state === "recording") {
+      recorderRef.current.stop();
+      setRecording(false);
+    }
+  };
 
   const previewMutation = useMutation({
     mutationFn: () =>
@@ -202,6 +284,7 @@ export function DoctorConsultationDetailPage() {
   };
 
   const fullName = user?.full_name ?? "Doctor";
+  const t = getDoctorUi(doctorUiLanguage);
   const patientLang = data?.patient_language ?? "en-IN";
   const needsTranslation = patientLang !== doctorLanguage;
   const translationConfigured = Boolean(aiStatusQuery.data?.translation_configured);
@@ -236,7 +319,7 @@ export function DoctorConsultationDetailPage() {
 
 
   useEffect(() => {
-    if (!needsTranslation || !translationConfigured || !replyText.trim() || data?.status === "replied") return;
+    if (!needsTranslation || !replyText.trim() || data?.status === "replied") return;
     const timer = window.setTimeout(() => previewMutation.mutate(), 500);
     return () => window.clearTimeout(timer);
   }, [data?.status, doctorLanguage, needsTranslation, patientLang, replyText, translationConfigured]);
@@ -261,7 +344,7 @@ export function DoctorConsultationDetailPage() {
 
   return (
     <AppShell
-      pageTitle="Case Sheet"
+      pageTitle={t.detail.caseSheet}
       navItems={doctorNavItems}
       userName={fullName}
       userRole="doctor"
@@ -273,7 +356,7 @@ export function DoctorConsultationDetailPage() {
           <Link to="/doctor">
             <Button variant="ghost" size="sm">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Back to queue
+              {t.detail.back}
             </Button>
           </Link>
           {data && (
@@ -285,7 +368,7 @@ export function DoctorConsultationDetailPage() {
                 onClick={() => void handleCopyPlainText()}
                 leftIcon={copiedCase ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               >
-                {copiedCase ? "Copied" : "Copy as plain text"}
+                {copiedCase ? t.common.copied : t.detail.copy}
               </Button>
               <Button
                 type="button"
@@ -294,7 +377,7 @@ export function DoctorConsultationDetailPage() {
                 onClick={() => window.print()}
                 leftIcon={<Printer className="h-4 w-4" />}
               >
-                Print case sheet
+                {t.detail.print}
               </Button>
               <Badge variant={statusVariant[data.status]}>{statusLabel[data.status]}</Badge>
             </div>
@@ -381,7 +464,7 @@ export function DoctorConsultationDetailPage() {
                   <CardBody className="space-y-4">
                     <div>
                       <p className="text-caption font-semibold uppercase text-ink-500">
-                        Original statement (preserved)
+                        {t.detail.original}
                       </p>
                       <div className="mt-1 rounded-xl border border-ink-200 bg-ink-50/50 p-3.5 text-body text-ink-900 whitespace-pre-wrap">
                         {data.transcript_original?.trim() || "Not stated"}
@@ -391,7 +474,7 @@ export function DoctorConsultationDetailPage() {
                     {data.transcript_edited && (
                       <div>
                         <p className="text-caption font-semibold uppercase text-ink-500">
-                          Patient-edited text
+                          {t.detail.patientEdited}
                         </p>
                         <div className="mt-1 rounded-xl border border-brand-200 bg-brand-50/40 p-3.5 text-body text-ink-900 whitespace-pre-wrap">
                           {data.transcript_edited}
@@ -402,13 +485,17 @@ export function DoctorConsultationDetailPage() {
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-caption font-semibold uppercase text-ink-500">
-                          English translation
+                          {t.detail.translation} ({doctorLanguage})
                         </p>
-                        <AIGeneratedBadge />
+                        {doctorCaseTranslation && <AIGeneratedBadge />}
                       </div>
                       <div className="mt-1 rounded-xl border border-ink-200 bg-white p-3.5 text-body text-ink-900 whitespace-pre-wrap">
-                        {data.translation_en?.trim() || "Not stated (or translation not configured)"}
+                        {doctorCaseTranslation?.translated_text ?? data.translation_en?.trim() ?? data.transcript_original?.trim() ?? "Not stated"}
                       </div>
+                      <div className="mt-2 rounded-xl border border-ink-200 bg-ink-50/50 p-3.5 text-body text-ink-900 whitespace-pre-wrap">
+                        <strong>{t.detail.original}:</strong> {data.transcript_original?.trim() || "Not stated"}
+                      </div>
+                      {doctorCaseTranslationFailed && <p className="text-caption text-amber-800">{t.detail.translationUnavailable}</p>}
                     </div>
                   </CardBody>
                 </Card>
@@ -707,7 +794,7 @@ export function DoctorConsultationDetailPage() {
                 <CardBody className="space-y-4">
                   {!isClaimedByMe && <Alert variant="info">Claim this consultation before preparing a reply.</Alert>}
                   <div className="space-y-1.5">
-                    <label htmlFor="doctor-language" className="text-small font-medium text-ink-800">Your dictation language</label>
+                    <label htmlFor="doctor-language" className="text-small font-medium text-ink-800">{t.detail.dictation}</label>
                     <select id="doctor-language" value={doctorLanguage} onChange={(event) => {
                       setDoctorLanguage(event.target.value);
                       setPreviewTranslation(null);
@@ -718,10 +805,15 @@ export function DoctorConsultationDetailPage() {
                       <option value="mr-IN">Marathi</option>
                     </select>
                   </div>
-
+                  <div className="space-y-1.5">
+                    <label htmlFor="doctor-interface-language" className="text-small font-medium text-ink-800">Doctor interface language</label>
+                    <select id="doctor-interface-language" value={doctorUiLanguage} onChange={(event) => setDoctorUiLanguage(event.target.value)} className="min-h-[48px] w-full rounded-lg border border-ink-300 bg-white px-3 text-body text-ink-900">
+                      <option value="en-IN">English</option><option value="hi-IN">हिन्दी · Hindi</option><option value="mr-IN">मराठी · Marathi</option>
+                    </select>
+                  </div>
 
                   <div className="space-y-2">
-                    <label htmlFor="doctor-reply-text" className="text-small font-medium text-ink-800">Your reply text</label>
+                    <label htmlFor="doctor-reply-text" className="text-small font-medium text-ink-800">{t.detail.replyText}</label>
                     <textarea
                       ref={replyRef}
                       id="doctor-reply-text"
@@ -733,7 +825,7 @@ export function DoctorConsultationDetailPage() {
                       }}
                       rows={4}
                       maxLength={4000}
-                      placeholder="Write clear guidance in your chosen language..."
+                      placeholder={t.detail.replyPlaceholder}
                       disabled={!isClaimedByMe}
                       className="w-full rounded-lg border border-ink-300 bg-white px-3.5 py-2.5 text-body text-ink-900"
                     />
@@ -748,9 +840,9 @@ export function DoctorConsultationDetailPage() {
                     />
                   </div>
 
-                  {needsTranslation && translationConfigured && (
+                  {needsTranslation && (
                     <div className="space-y-2 rounded-xl border border-brand-200 bg-brand-50/40 p-3">
-                      <div className="flex items-center gap-2"><AIGeneratedBadge /><span className="text-small text-ink-700">Translation for the patient ({patientLang}); review and edit before sending.</span></div>
+                      <div className="flex items-center gap-2"><AIGeneratedBadge /><span className="text-small text-ink-700">{t.detail.patientTranslation} ({patientLang}); review and edit before sending.</span></div>
                       {previewTranslation ? (
                         <textarea
                           value={previewTranslation}
@@ -767,6 +859,33 @@ export function DoctorConsultationDetailPage() {
                       </Button>
                     </div>
                   )}
+                  <div className="space-y-3 rounded-xl border border-sky-200 bg-sky-50 p-3">
+                    <h3 className="font-semibold text-ink-900">Attachments for the patient</h3>
+                    <p className="text-small text-ink-700">Prescription photo/PDFs are sent as original files only. Do not rely on them as instructions: type or dictate the instructions above.</p>
+                    <label className="block text-small font-medium text-ink-800">
+                      Add handwritten prescription photo or PDF
+                      <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={!isClaimedByMe || uploadingFiles} onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void handleReplyFile(file, "rx_image");
+                        event.currentTarget.value = "";
+                      }} className="mt-1 block w-full text-small" />
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="button" variant="secondary" size="sm" onClick={() => void startReplyRecording()} disabled={!isClaimedByMe || recording || uploadingFiles}>Record voice message</Button>
+                      {recording && <Button type="button" variant="secondary" size="sm" onClick={stopReplyRecording}>Stop recording</Button>}
+                      <label className="text-small font-medium text-ink-800">Or add an audio file
+                        <input type="file" accept="audio/*" disabled={!isClaimedByMe || uploadingFiles} onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) void handleReplyFile(file, "rx_voice");
+                          event.currentTarget.value = "";
+                        }} className="mt-1 block w-full text-small" />
+                      </label>
+                    </div>
+                    {uploadingFiles && <p role="status" className="text-small text-ink-700">Uploading attachment…</p>}
+                    {replyFiles.length > 0 && <ul className="space-y-2">{replyFiles.map(({ id: fileId, file, kind }) => <li key={fileId} className="flex items-center gap-2 rounded-lg bg-white p-2 text-small text-ink-800"><span>{kind === "rx_voice" ? "Original voice message" : `Original prescription attachment: ${file.name}`}</span>{kind === "rx_voice" && <audio controls preload="metadata" src={URL.createObjectURL(file)} className="max-w-full" />}</li>)}</ul>}
+                    <p className="text-small font-semibold text-amber-900">The patient will receive the original audio and image/PDF. Prescription images are not read or translated.</p>
+                  </div>
+
                   <p className="rounded-xl bg-slate-100 p-3 text-small text-slate-800">
                     This is a doctor&apos;s note, not a legal e-prescription.
                   </p>
@@ -776,19 +895,24 @@ export function DoctorConsultationDetailPage() {
                     <span>This is my own advice as a medical practitioner. I understand SunoCare AI does not verify registration or generate prescriptions.</span>
                   </label>
 
+                  <label className="flex min-h-14 items-start gap-3 rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+                    <input type="checkbox" checked={confirmedInstructions} onChange={(event) => setConfirmedInstructions(event.target.checked)} className="mt-1 h-5 w-5" disabled={!isClaimedByMe} />
+                    <span>I have entered the patient instructions as typed or dictated text, reviewed the preview, and confirm it is ready to send. The attachment itself is not a substitute for these instructions.</span>
+                  </label>
+
                   <div className="sticky bottom-2 z-10 rounded-xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur">
                     <Button
                       variant="primary"
                       className="min-h-14 w-full"
                       onClick={() => replyMutation.mutate()}
                       loading={replyMutation.isPending}
-                      disabled={!attested || !isClaimedByMe || !replyText.trim() || (needsTranslation && translationConfigured && Boolean(replyText.trim()) && !previewTranslation && !previewError)}
+                      disabled={!attested || !confirmedInstructions || !isClaimedByMe || !replyText.trim() || previewMutation.isPending || uploadingFiles || recording}
                     >
-                      <Send className="h-4 w-4" aria-hidden="true" /> Send reply
+                      <Send className="h-4 w-4" aria-hidden="true" /> {t.detail.send}
                     </Button>
                   </div>
 
-                  {previewError && <Alert variant="warning">{previewError}</Alert>}
+                  {previewError && <Alert variant="warning">{previewError} The original reply will still be sent to the patient.</Alert>}
                 </CardBody>
               </Card>
             </div>
@@ -802,6 +926,7 @@ export function DoctorConsultationDetailPage() {
           <p className="mt-1 text-sm">Doctor: {fullName}</p>
           <p className="mt-3 whitespace-pre-wrap">{data.doctor_reply_text || "Not stated"}</p>
           {data.doctor_reply_translated && <p className="mt-3 whitespace-pre-wrap">Patient-language translation: {data.doctor_reply_translated}</p>}
+          {data.doctor_reply_translation_failed && <p className="mt-2 text-sm">AI translation unavailable; the patient will see the original reply.</p>}
           <p className="mt-3 text-sm">This is a doctor&apos;s note, not a legal e-prescription.</p>
         </section>
       )}

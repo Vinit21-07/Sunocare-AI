@@ -1,0 +1,2 @@
+import type { PatientStrings } from "./patient.en";
+export const patientSat: Partial<PatientStrings> = { language: { label: "ᱯᱟᱹᱨᱥᱤ", chooseTitle: "ᱟᱢᱟᱜ ᱯᱟᱹᱨᱥᱤ ᱵᱟᱪᱷᱟᱣ ᱢᱮ", continue: "ᱞᱟᱦᱟᱜ ᱥᱮᱱᱚᱜ ᱢᱮ", english: "ᱤᱝᱨᱟᱹᱡᱤ", hindi: "ᱦᱤᱱᱫᱤ", marathi: "ᱢᱟᱨᱟᱴᱷᱤ", beta: "ᱵᱮᱴᱟ", searchPlaceholder: "ᱯᱟᱹᱨᱥᱤ ᱧᱮᱞ ᱢᱮ…", noLanguageResults: "ᱢᱮᱞ ᱞᱮᱠᱟ ᱯᱟᱹᱨᱥᱤ ᱵᱟᱹᱝ ᱧᱟᱢ ᱞᱮᱱᱟ।", textOnly: "ᱱᱚᱶᱟ ᱯᱟᱹᱨᱥᱤ ᱨᱮ ᱯᱟᱲᱦᱟᱣ ᱥᱩᱱᱟᱹᱣ ᱵᱟᱹᱝ ᱢᱮᱱᱟᱜᱼᱟ। ᱡᱚᱵᱟᱵ ᱚᱞ ᱞᱮᱠᱟ ᱢᱮᱱᱟᱜᱼᱟ।" } };

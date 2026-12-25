@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { transcribeAudio } from "../../lib/api";
+
 import {
   getSegmentCutReason,
   joinOrderedTranscript,
@@ -198,7 +199,7 @@ export function useChunkedRecorder({
       onSegmentTextRef.current?.(joined, next);
     } else {
       const failure = result.error as { code?: string } | undefined;
-      const errorText = segmentErrorMessage(result.error);
+      const errorText = segmentErrorMessage(result.error, mode === "patient" ? language : "en-IN");
       updateSegments((current) => current.map((segment) =>
         segment.seq === job.seq ? { ...segment, status: "failed", error: errorText } : segment
       ));

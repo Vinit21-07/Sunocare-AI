@@ -144,6 +144,7 @@ class PatientReplyResponse(BaseModel):
     text_language: str | None = None
     translated_text: str | None = None
     translated_language: str | None = None
+    translation_failed: bool = False
     advice_level: str | None = None
     followup_text: str | None = None
     notice: str = FIXED_REPLY_NOTICE

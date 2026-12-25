@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 describe("PatientDashboardPage", () => {
-  it("renders Describe your problem, access code, and emergency 112 strip without login", async () => {
+  it("renders patient home in the selected Marathi language without login", async () => {
     vi.spyOn(api, "fetchIntakeStatus").mockResolvedValue({
       id: null,
       status: null,
@@ -59,9 +59,9 @@ describe("PatientDashboardPage", () => {
     renderDashboard();
 
     expect(await screen.findByText("ABCD-2345")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /describe your problem/i })).toBeInTheDocument();
-    expect(screen.getByText(/emergency\? call 112 now/i)).toBeInTheDocument();
-    expect(screen.getByText(/no consultation sent yet/i)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /तुमची अडचण सांगा/i })).toBeInTheDocument();
+    expect(screen.getByText(/आपत्कालीन परिस्थिती/i)).toBeInTheDocument();
+    expect(screen.getByText(/अजून सल्लामसलत पाठवलेली नाही/i)).toBeInTheDocument();
   });
 
   it("AppShell mobile menu opens and closes and marks current page with aria-current", () => {

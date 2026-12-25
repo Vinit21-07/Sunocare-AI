@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_role
 from app.core.config import Settings, get_settings
+from app.core.languages import has_stt
 from app.core.rate_limit import stt_rate_limiter
 from app.db.session import get_db
 from app.models.audio_segment_receipt import AudioSegmentReceipt
@@ -137,6 +138,12 @@ async def transcribe_audio(
                 "code": "missing_preferred_language",
                 "errors": [],
             },
+        )
+
+    if current_user.role == UserRole.PATIENT and not has_stt(preferred_language):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"detail": "Speech recognition is not available for this language.", "code": "unsupported_stt_language", "errors": []},
         )
 
     if current_user.role == UserRole.PATIENT and not consultation.patient_language:

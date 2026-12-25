@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
+from app.core.languages import has_translation
 from app.core.rate_limit import translate_rate_limiter
 from app.models.user import User
 from app.providers.translate.base import (
@@ -39,6 +40,12 @@ async def translate_text(
     provider: TranslationProvider = Depends(get_translation_provider_dep),
 ) -> TranslateResponse:
     """Translate text between an available Indian language and English."""
+    if not has_translation(payload.source_language) or not has_translation(payload.target_language):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"detail": "Translation is not available for this language.", "code": "unsupported_translation_language", "errors": []},
+        )
+
     if len(payload.text) > settings.TRANSLATE_MAX_CHARS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

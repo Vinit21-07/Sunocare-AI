@@ -1,0 +1,2 @@
+import type { PatientStrings } from "./patient.en";
+export const patientKok: Partial<PatientStrings> = { language: { label: "भास", chooseTitle: "तुमची भास निवडात", continue: "फुडें वचात", english: "इंग्लीश", hindi: "हिंदी", marathi: "मराठी", beta: "बीटा", searchPlaceholder: "भासेचें नांव सोदात…", noLanguageResults: "जुळपी भास मेळ्ळी ना.", textOnly: "ह्या भाशेंत वाचून दाखोवपाची सोय ना. जाप मजकूर रूपांत मेळटा." } };

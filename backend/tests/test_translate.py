@@ -142,42 +142,34 @@ def test_translate_success_number_warning_and_no_text_in_logs(
 
 def test_translate_validation_rules(client: TestClient) -> None:
     _register_user(client, "tr.val@example.com")
+    app.dependency_overrides[get_translation_provider_dep] = lambda: FakeTranslationProvider()
+    try:
+        # Empty text
+        assert (
+            client.post(
+                "/api/translate",
+                json={"text": "   ", "source_language": "mr-IN", "target_language": "en-IN"},
+            ).status_code
+            == 422
+        )
 
-    # Empty text
-    assert (
-        client.post(
-            "/api/translate",
-            json={"text": "   ", "source_language": "mr-IN", "target_language": "en-IN"},
-        ).status_code
-        == 422
-    )
+        # Same language
+        assert (
+            client.post(
+                "/api/translate",
+                json={"text": "Hello", "source_language": "en-IN", "target_language": "en-IN"},
+            ).status_code
+            == 422
+        )
 
-    # Same language
-    assert (
-        client.post(
-            "/api/translate",
-            json={"text": "Hello", "source_language": "en-IN", "target_language": "en-IN"},
-        ).status_code
-        == 422
-    )
-
-    # Unsupported pair (mr-IN -> hi-IN without English)
-    assert (
-        client.post(
+        # Any supported Sarvam source-target pair is accepted, not just pairs involving English.
+        response = client.post(
             "/api/translate",
             json={"text": "नमस्कार", "source_language": "mr-IN", "target_language": "hi-IN"},
-        ).status_code
-        == 422
-    )
-
-    # Planned language rejected
-    assert (
-        client.post(
-            "/api/translate",
-            json={"text": "Hello", "source_language": "en-IN", "target_language": "ta-IN"},
-        ).status_code
-        == 422
-    )
+        )
+        assert response.status_code == 200
+    finally:
+        app.dependency_overrides.pop(get_translation_provider_dep, None)
 
     # Too long (> 4000 chars)
     assert (

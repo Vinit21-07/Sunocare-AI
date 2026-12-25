@@ -1,4 +1,9 @@
 @import "tailwindcss";
+@import "@fontsource/noto-sans-devanagari";
+@import "@fontsource/noto-sans-bengali";
+@import "@fontsource/noto-sans-tamil";
+@import "@fontsource/noto-sans-telugu";
+
 
 @theme {
   /* Typography */
@@ -134,6 +139,31 @@
     outline-offset: 2px;
   }
 }
+
+html[dir="rtl"] {
+  text-align: right;
+}
+
+.patient-interface {
+  font-family: var(--patient-script-font, var(--font-sans));
+}
+
+.patient-interface [dir="ltr"] {
+  text-align: left;
+}
+
+html[data-patient-script="Devanagari"] .patient-interface { --patient-script-font: "Noto Sans Devanagari", var(--font-sans); }
+html[data-patient-script="Bengali"] .patient-interface { --patient-script-font: "Noto Sans Bengali", var(--font-sans); }
+html[data-patient-script="Tamil"] .patient-interface { --patient-script-font: "Noto Sans Tamil", var(--font-sans); }
+html[data-patient-script="Telugu"] .patient-interface { --patient-script-font: "Noto Sans Telugu", var(--font-sans); }
+html[data-patient-script="Arabic"] .patient-interface { --patient-script-font: "Noto Nastaliq Urdu", "Noto Sans Arabic", "Segoe UI", var(--font-sans); }
+html[data-patient-script="Gujarati"] .patient-interface { --patient-script-font: "Noto Sans Gujarati", "Shruti", var(--font-sans); }
+html[data-patient-script="Gurmukhi"] .patient-interface { --patient-script-font: "Noto Sans Gurmukhi", "Raavi", var(--font-sans); }
+html[data-patient-script="Kannada"] .patient-interface { --patient-script-font: "Noto Sans Kannada", "Tunga", var(--font-sans); }
+html[data-patient-script="Malayalam"] .patient-interface { --patient-script-font: "Noto Sans Malayalam", "Kartika", var(--font-sans); }
+html[data-patient-script="Odia"] .patient-interface { --patient-script-font: "Noto Sans Oriya", "Kalinga", var(--font-sans); }
+html[data-patient-script="Meetei Mayek"] .patient-interface { --patient-script-font: "Noto Sans Meetei Mayek", "Noto Sans Bengali", var(--font-sans); }
+html[data-patient-script="Ol Chiki"] .patient-interface { --patient-script-font: "Noto Sans Ol Chiki", "Noto Sans Bengali", var(--font-sans); }
 
 @keyframes page-enter {
   from {

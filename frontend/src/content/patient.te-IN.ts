@@ -1,0 +1,2 @@
+import type { PatientStrings } from "./patient.en";
+export const patientTe: Partial<PatientStrings> = { language: { label: "భాష", chooseTitle: "మీ భాషను ఎంచుకోండి", continue: "కొనసాగించండి", english: "ఆంగ్లం", hindi: "హిందీ", marathi: "మరాఠీ", beta: "బీటా", searchPlaceholder: "భాష పేరు వెతకండి…", noLanguageResults: "సరిపోలే భాష కనబడలేదు.", textOnly: "ఈ భాషకు చదివి వినిపించే సదుపాయం లేదు. సమాధానం వచన రూపంలో అందుబాటులో ఉంది." } };

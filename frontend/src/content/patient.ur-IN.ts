@@ -1,0 +1,2 @@
+import type { PatientStrings } from "./patient.en";
+export const patientUr: Partial<PatientStrings> = { language: { label: "زبان", chooseTitle: "اپنی زبان منتخب کریں", continue: "جاری رکھیں", english: "انگریزی", hindi: "ہندی", marathi: "مراٹھی", beta: "بیٹا", searchPlaceholder: "زبان کا نام تلاش کریں…", noLanguageResults: "کوئی مماثل زبان نہیں ملی۔", textOnly: "اس زبان کے لیے پڑھ کر سنانے کی سہولت دستیاب نہیں۔ جواب تحریری شکل میں دستیاب ہے۔" } };

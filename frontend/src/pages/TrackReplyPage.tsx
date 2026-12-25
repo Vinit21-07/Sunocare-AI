@@ -2,41 +2,37 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Clock, Download, HelpCircle, Pause, Play, Printer, Send, Stethoscope, ZoomIn, ZoomOut } from "lucide-react";
-import { PageContainer, PublicLayout } from "../components/layout";
-import { AIGeneratedBadge, Alert, Badge, Button, Card, CardBody, Input, ListenButton, Modal } from "../components/ui";
-import { intakeEn } from "../content/intake.en";
-import { intakeHi } from "../content/intake.hi";
-import { intakeMr } from "../content/intake.mr";
+import { PatientLayout } from "../components/layout/PatientLayout";
+import { Alert, Badge, Button, Card, CardBody, Input, ListenButton, Modal } from "../components/ui";
 import { formatAccessCode } from "../content/intakeTranslations";
+import { getPatientLanguage, getPatientLanguageName, getPatientStrings, savePatientLanguage, type PatientLanguage } from "../content/patientLanguage";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
 import { DictationButton } from "../features/audio/DictationButton";
-import { ApiError, answerIntakeQuestion, fetchAiStatus, fetchPatientReply, fetchPatientReplyFile, fetchIntakeStatus, resumeGuestSession } from "../lib/api";
+import { answerIntakeQuestion, fetchAiStatus, fetchPatientReply, fetchPatientReplyFile, fetchIntakeStatus, resumeGuestSession, translateText } from "../lib/api";
 
 function QuestionAnswerInput({
   value,
   language,
+  labels,
   onChange,
 }: {
   value: string;
   language: string;
+  labels: ReturnType<typeof getPatientStrings>["track"];
   onChange: (value: string) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-2">
-      <Input ref={field} label="Your answer" value={value} onChange={(event) => onChange(event.target.value)} placeholder="Type or dictate your reply..." />
+      <Input ref={field} label={labels.yourAnswer} value={value} onChange={(event) => onChange(event.target.value)} placeholder={labels.answerPlaceholder} />
       <DictationButton field={field} language={language} value={value} onChange={onChange} />
     </div>
   );
 }
 
 export function TrackReplyPage() {
-  useDocumentMeta({
-    title: "Check Reply — SunoCare AI",
-    description: "Enter your 8-character consultation code to check your status and doctor reply.",
-  });
-
   const queryClient = useQueryClient();
+  const [language, setLanguage] = useState<PatientLanguage>(() => getPatientLanguage() ?? "en-IN");
   const [codeInput, setCodeInput] = useState("");
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [isResuming, setIsResuming] = useState(false);
@@ -48,7 +44,12 @@ export function TrackReplyPage() {
   const [imageError, setImageError] = useState<string | null>(null);
   const [voiceSpeed, setVoiceSpeed] = useState(1);
   const [voicePlaying, setVoicePlaying] = useState(false);
+  const [translatedReply, setTranslatedReply] = useState<string | null>(null);
+  const [translationFailed, setTranslationFailed] = useState(false);
+  const [translationLoading, setTranslationLoading] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const languageInitialized = useRef(false);
+  const translationKeyRef = useRef<string | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ["intake", "status"],
@@ -70,6 +71,9 @@ export function TrackReplyPage() {
     queryFn: fetchAiStatus,
   });
 
+  const text = getPatientStrings(language);
+  useDocumentMeta({ title: `${text.track.title} — SunoCare AI`, description: text.track.description });
+
   const answerMutation = useMutation({
     mutationFn: ({ qid, text }: { qid: string; text: string }) => answerIntakeQuestion(qid, text),
     onSuccess: async () => {
@@ -87,7 +91,7 @@ export function TrackReplyPage() {
       await queryClient.invalidateQueries({ queryKey: ["intake", "status"] });
       await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
     } catch (err) {
-      setResumeError(err instanceof ApiError ? err.message : "Code not found or expired");
+      setResumeError(text.track.codeNotFound);
     } finally {
       setIsResuming(false);
     }
@@ -103,7 +107,56 @@ export function TrackReplyPage() {
   const replyImages = replyFiles.filter((file) => file.kind === "rx_image");
   const questions = data?.questions ?? [];
   const unansweredCount = questions.filter((q) => !q.answer_text).length;
-  const ttsConfigured = Boolean(aiStatusQuery.data?.tts_configured);
+  const ttsLanguages = aiStatusQuery.data?.tts.languages ?? [];
+  const ttsConfigured = Boolean(aiStatusQuery.data?.tts_configured && ttsLanguages.includes(language));
+
+  useEffect(() => {
+    if (languageInitialized.current || !data) return;
+    setLanguage(savePatientLanguage(data.patient_language ?? getPatientLanguage() ?? "en-IN"));
+    languageInitialized.current = true;
+  }, [data]);
+
+  const changeLanguage = (nextLanguage: PatientLanguage) => {
+    setLanguage(savePatientLanguage(nextLanguage));
+  };
+
+  useEffect(() => {
+    const original = replyQuery.data?.text ?? data?.doctor_reply_text ?? null;
+    if (!original) {
+      translationKeyRef.current = null;
+      setTranslatedReply(null);
+      setTranslationFailed(false);
+      setTranslationLoading(false);
+      return;
+    }
+    const sourceLanguage = replyQuery.data?.text_language ?? data?.doctor_reply_source_lang ?? data?.patient_language ?? language;
+    const translationKey = `${original}|${sourceLanguage}|${language}`;
+    if (translationKeyRef.current === translationKey && (translatedReply || translationFailed || translationLoading)) return;
+    translationKeyRef.current = translationKey;
+    const savedTranslation = replyQuery.data?.translated_text ?? data?.doctor_reply_translated ?? null;
+    const savedTarget = replyQuery.data?.translated_language ?? data?.doctor_reply_lang ?? data?.patient_language ?? "";
+    if (savedTranslation && savedTarget.split("-")[0].toLowerCase() === language.split("-")[0].toLowerCase()) {
+      setTranslatedReply(savedTranslation);
+      setTranslationFailed(false);
+      setTranslationLoading(false);
+      return;
+    }
+    if (sourceLanguage.split("-")[0].toLowerCase() === language.split("-")[0].toLowerCase()) {
+      setTranslatedReply(null);
+      setTranslationFailed(false);
+      setTranslationLoading(false);
+      return;
+    }
+    let active = true;
+    setTranslatedReply(null);
+    setTranslationFailed(false);
+    setTranslationLoading(true);
+    void translateText({ text: original, source_language: sourceLanguage, target_language: language })
+      .then((result) => { if (active) setTranslatedReply(result.translated_text); })
+      .catch(() => { if (active) setTranslationFailed(true); })
+      .finally(() => { if (active) setTranslationLoading(false); });
+    return () => { active = false; };
+  }, [data?.doctor_reply_source_lang, data?.doctor_reply_text, data?.doctor_reply_translated, data?.doctor_reply_lang, data?.patient_language, language, replyQuery.data, translatedReply, translationFailed, translationLoading]);
 
   useEffect(() => {
     const file = doctorVoice;
@@ -117,12 +170,12 @@ export function TrackReplyPage() {
       objectUrl = URL.createObjectURL(blob);
       if (cancelled) URL.revokeObjectURL(objectUrl);
       else setPatientVoiceUrl(objectUrl);
-    }).catch(() => setImageError("The doctor's voice message could not be loaded."));
+    }).catch(() => setImageError(text.track.fileError));
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [doctorVoice?.id]);
+  }, [doctorVoice?.id, text.track.fileError]);
 
   useEffect(() => {
     if (replyQuery.data?.replied_at) {
@@ -150,7 +203,7 @@ export function TrackReplyPage() {
       setActiveImage({ id: file.id, mime: file.mime, name: file.filename_safe });
       setImageZoom(1);
     } catch {
-      setImageError("This reply file could not be opened.");
+      setImageError(text.track.fileError);
     }
   };
 
@@ -162,44 +215,38 @@ export function TrackReplyPage() {
     });
   };
 
-  const labels =
-    data?.patient_language === "mr-IN"
-      ? intakeMr
-      : data?.patient_language === "hi-IN"
-      ? intakeHi
-      : intakeEn;
-
   const adviceText =
     data?.doctor_advice_level && data.doctor_advice_level !== "not_selected"
-      ? labels.adviceLabels[data.doctor_advice_level] ?? data.doctor_advice_level
+      ? text.dashboard.adviceLevels[data.doctor_advice_level] ?? text.common.notStated
       : null;
 
   return (
-    <PublicLayout breadcrumbLabel="Check reply">
-      <PageContainer maxWidth="md" className="py-10 sm:py-14 space-y-8">
+    <PatientLayout language={language} onLanguageChange={changeLanguage}>
+      <div className="mx-auto max-w-3xl space-y-8">
         <div className="space-y-2">
           <h1 className="font-display text-display font-extrabold tracking-tight text-ink-900">
-            Check your doctor&apos;s reply
+            {text.track.title}
           </h1>
           <p className="text-body text-ink-600">
-            Enter your 8-character code (for example <code>ABCD-EFGH</code>) to view your
-            consultation status. This page refreshes automatically every 15 seconds.
+            {text.track.description}
           </p>
         </div>
+
+        {statusQuery.isError && <Alert variant="warning">{text.track.statusError}</Alert>}
 
         <Card className="print:hidden">
           <CardBody>
             <form onSubmit={(e) => void handleResume(e)} className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <Input
-                  label="Access code"
+                  label={text.track.accessCode}
                   value={codeInput}
                   onChange={(e) => setCodeInput(e.target.value)}
-                  placeholder="XXXX-XXXX"
+                  placeholder={text.track.codePlaceholder}
                 />
               </div>
               <Button type="submit" variant="primary" size="lg" loading={isResuming}>
-                Check status
+                {text.track.checkStatus}
               </Button>
             </form>
             {resumeError && (
@@ -215,7 +262,7 @@ export function TrackReplyPage() {
             <CardBody className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-caption font-semibold uppercase text-ink-500">Access Code</p>
+                  <p className="text-caption font-semibold uppercase text-ink-500">{text.track.accessCode}</p>
                   <p className="font-mono text-h3 font-bold text-brand-700">
                     {formatAccessCode(data.access_code)}
                   </p>
@@ -228,7 +275,7 @@ export function TrackReplyPage() {
                   leftIcon={<Printer className="h-4 w-4" aria-hidden="true" />}
                   className="print:hidden"
                 >
-                  Print
+                  {text.track.print}
                 </Button>
               </div>
 
@@ -239,22 +286,22 @@ export function TrackReplyPage() {
                     className={isSent ? "h-5 w-5 text-success-600" : "h-5 w-5 text-ink-300"}
                     aria-hidden="true"
                   />
-                  <span className="text-small font-semibold text-ink-900">Sent</span>
+                  <span className="text-small font-semibold text-ink-900">{text.track.sent}</span>
                 </div>
                 <div className="flex items-center gap-2.5 rounded-xl border border-ink-200 bg-ink-50/50 p-3">
                   <Stethoscope
                     className={isSeen ? "h-5 w-5 text-brand-600" : "h-5 w-5 text-ink-300"}
                     aria-hidden="true"
                   />
-                  <span className="text-small font-semibold text-ink-900">Seen by a doctor</span>
+                  <span className="text-small font-semibold text-ink-900">{text.track.seen}</span>
                 </div>
                 <div className="flex items-center gap-2.5 rounded-xl border border-ink-200 bg-ink-50/50 p-3">
                   <Clock
                     className={isReplied ? "h-5 w-5 text-success-600" : "h-5 w-5 text-ink-300"}
                     aria-hidden="true"
                   />
-                  <span className="text-small font-semibold text-ink-900">Reply ready</span>
-                  {data?.reply_unseen && <span className="h-2.5 w-2.5 rounded-full bg-rose-600" aria-label="New doctor reply" />}
+                  <span className="text-small font-semibold text-ink-900">{text.track.replyReady}</span>
+                  {data?.reply_unseen && <span className="h-2.5 w-2.5 rounded-full bg-rose-600" aria-label={text.track.newReply} />}
                 </div>
               </div>
 
@@ -267,7 +314,7 @@ export function TrackReplyPage() {
                     )}
                     <HelpCircle className="h-5 w-5 text-amber-700" aria-hidden="true" />
                     <p className="text-small font-bold text-amber-900">
-                      The doctor asked you a question
+                      {text.track.doctorQuestion}
                     </p>
                   </div>
 
@@ -276,19 +323,21 @@ export function TrackReplyPage() {
                       <p className="text-small font-semibold text-ink-900">{q.question_text}</p>
                       <ListenButton
                         text={q.question_text}
-                        language={data?.patient_language ?? "en-IN"}
+                        language={replyQuery.data?.text_language ?? data.patient_language ?? language}
+                        uiLanguage={language}
                         ttsConfigured={ttsConfigured}
-                        label="Listen to question"
+                        label={text.track.listenQuestion}
                         showPaceSelector={false}
                       />
                       {q.answer_text ? (
-                        <p className="text-small text-ink-700">Your answer: {q.answer_text}</p>
+                        <p className="text-small text-ink-700">{text.track.yourAnswer}: {q.answer_text}</p>
                       ) : (
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
                           <div className="flex-1">
                             <QuestionAnswerInput
                               value={answers[q.id] ?? ""}
-                              language={data?.patient_language ?? "en-IN"}
+                              language={language}
+                              labels={text.track}
                               onChange={(value) => setAnswers({ ...answers, [q.id]: value })}
                             />
                           </div>
@@ -303,12 +352,13 @@ export function TrackReplyPage() {
                             }
                             leftIcon={<Send className="h-4 w-4" />}
                           >
-                            Send
+                            {text.track.send}
                           </Button>
                         </div>
                       )}
                     </div>
                   ))}
+                  {answerMutation.isError && <Alert variant="warning">{text.track.answerError}</Alert>}
                 </div>
               )}
 
@@ -321,45 +371,49 @@ export function TrackReplyPage() {
                     </Badge>
                   )}
 
-                  {(replyQuery.data?.translated_text ?? data.doctor_reply_translated) && (
+                  {translationLoading && <p role="status" className="text-sm text-slate-600">{text.track.translationLoading}</p>}
+                  {translatedReply && (
                     <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-caption font-semibold uppercase text-brand-800">Text in your language</span>
-                        <AIGeneratedBadge />
-                      </div>
-                      <p className="text-body text-ink-900 whitespace-pre-wrap">
-                        {replyQuery.data?.translated_text ?? data.doctor_reply_translated}
-                      </p>
+                      <span className="text-caption font-semibold uppercase text-brand-800">{text.track.yourLanguage}</span>
+                      <Badge variant="info">{text.wizard.translationLabel}</Badge>
                     </div>
-                  )}
-
-                  <div className="rounded-2xl border border-ink-200 bg-white p-4 space-y-1">
-                    <span className="text-caption font-semibold uppercase text-ink-500">
-                      Doctor&apos;s original words ({replyQuery.data?.text_language ?? data.doctor_reply_source_lang ?? "language not stated"})
-                    </span>
                     <p className="text-body text-ink-900 whitespace-pre-wrap">
-                      {replyQuery.data?.text ?? data.doctor_reply_text ?? "No text message was attached."}
+                      {translatedReply}
                     </p>
-                    {(replyQuery.data?.followup_text ?? data.doctor_followup_text) && (
-                      <p className="pt-2 text-small text-ink-700">
-                        Follow-up: {replyQuery.data?.followup_text ?? data.doctor_followup_text}
+                    <p className="text-xs text-slate-600">{text.wizard.translationNote}</p>
+                  </div>
+                )}
+                {translationFailed && (replyQuery.data?.text ?? data.doctor_reply_text) && <Alert variant="warning">{text.track.translationFallback}</Alert>}
+
+                <div className="rounded-2xl border border-ink-200 bg-white p-4 space-y-1">
+                  <span className="text-caption font-semibold uppercase text-ink-500">
+                    {text.track.originalWords} ({(replyQuery.data?.text_language ?? data.doctor_reply_source_lang) ? getPatientLanguageName(replyQuery.data?.text_language ?? data.doctor_reply_source_lang, language) : text.track.sourceLanguageUnknown})
+                  </span>
+                  <p className="text-body text-ink-900 whitespace-pre-wrap">
+                    {replyQuery.data?.text ?? data.doctor_reply_text ?? text.track.noTextReply}
+                  </p>
+                  {(replyQuery.data?.followup_text ?? data.doctor_followup_text) && (
+                    <p className="pt-2 text-small text-ink-700">
+                      {text.track.followup}: {replyQuery.data?.followup_text ?? data.doctor_followup_text}
                       </p>
                     )}
                   </div>
 
-                  {(replyQuery.data?.translated_text ?? data.doctor_reply_translated ?? data.doctor_reply_text) && (
+                  {(translatedReply ?? replyQuery.data?.text ?? data.doctor_reply_text) && (
                     <ListenButton
-                      text={replyQuery.data?.translated_text ?? data.doctor_reply_translated ?? data.doctor_reply_text ?? ""}
-                      language={replyQuery.data?.translated_language ?? data.doctor_reply_lang ?? data.patient_language ?? "en-IN"}
+                      text={translatedReply ?? replyQuery.data?.text ?? data.doctor_reply_text ?? ""}
+                      language={translatedReply ? language : replyQuery.data?.text_language ?? data.doctor_reply_source_lang ?? data.patient_language ?? language}
+                      uiLanguage={language}
                       ttsConfigured={ttsConfigured}
-                      label="Listen to doctor's reply"
+                      label={text.track.listenReply}
                       showPaceSelector
                     />
                   )}
 
                   {doctorVoice && (
                     <section className="space-y-3 rounded-2xl border border-sky-100 bg-sky-50/50 p-4">
-                      <h3 className="font-semibold text-slate-900">Doctor voice message</h3>
+                      <h3 className="font-semibold text-slate-900">{text.track.doctorVoice}</h3>
                       {patientVoiceUrl ? (
                         <>
                           <button type="button" className="min-h-14 w-full rounded-xl bg-sky-700 px-5 text-lg font-bold text-white" onClick={() => {
@@ -367,41 +421,39 @@ export function TrackReplyPage() {
                             else audioRef.current?.pause();
                           }}>
                             {voicePlaying ? <Pause className="mr-2 inline h-5 w-5" /> : <Play className="mr-2 inline h-5 w-5" />}
-                            {voicePlaying ? "Pause doctor's voice" : "Play doctor's voice"}
+                            {voicePlaying ? text.track.pauseVoice : text.track.playVoice}
                           </button>
-                          <audio ref={audioRef} src={patientVoiceUrl} controls preload="none" className="w-full" onPlay={() => setVoicePlaying(true)} onPause={() => setVoicePlaying(false)} onEnded={() => setVoicePlaying(false)} />
-                          <label className="flex items-center gap-2 text-sm">Playback speed
+                          <audio ref={audioRef} src={patientVoiceUrl} preload="none" className="hidden" onPlay={() => setVoicePlaying(true)} onPause={() => setVoicePlaying(false)} onEnded={() => setVoicePlaying(false)} />
+                          <label className="flex items-center gap-2 text-sm">{text.track.playbackSpeed}
                             <select value={voiceSpeed} onChange={(event) => setVoiceSpeed(Number(event.target.value))} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3">
-                              <option value={0.75}>Slow</option><option value={1}>Normal</option>
+                              <option value={0.75}>{text.track.slow}</option><option value={1}>{text.track.normal}</option>
                             </select>
                           </label>
                         </>
-                      ) : <p className="text-sm text-slate-700">Loading the voice message…</p>}
+                      ) : <p className="text-sm text-slate-700">{text.track.loadingVoice}</p>}
                     </section>
                   )}
 
                   {replyImages.length > 0 && (
                     <section className="space-y-3">
-                      <h3 className="font-semibold text-slate-900">Prescription image(s)</h3>
+                      <h3 className="font-semibold text-slate-900">{text.track.prescriptionImages}</h3>
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                         {replyImages.map((file) => (
                           <button key={file.id} type="button" onClick={() => void openReplyImage(file)} className="min-h-24 rounded-xl border border-slate-300 bg-slate-50 p-3 text-left font-semibold text-sky-800">
-                            {file.mime === "application/pdf" ? "Open prescription PDF" : "View prescription image"}
+                            {file.mime === "application/pdf" ? text.track.openPdf : text.track.viewImage}
                           </button>
                         ))}
                       </div>
                     </section>
                   )}
 
-                  <Alert variant="info">
-                    {replyQuery.data?.notice ?? data.doctor_reply_notice ?? "This is a doctor's note, not a legal e-prescription."}
-                  </Alert>
+                  <Alert variant="info">{text.track.replyNotice}</Alert>
                   {imageError && <Alert variant="warning">{imageError}</Alert>}
-                  {replyQuery.isError && <Alert variant="warning">Reply details could not be refreshed.</Alert>}
+                  {replyQuery.isError && <Alert variant="warning">{text.track.refreshError}</Alert>}
                 </div>
               ) : (
                 <Alert variant="info">
-                  A doctor has not replied yet. Check back soon—your code stays valid for 72 hours.
+                  {text.track.waitingReply}
                 </Alert>
               )}
             </CardBody>
@@ -411,37 +463,37 @@ export function TrackReplyPage() {
         {!hasConsultation && (
           <div className="text-center">
             <Link to="/start" className="text-small font-semibold text-brand-700 hover:underline">
-              Need to describe a new problem? Start here
+              {text.track.newProblem}
             </Link>
           </div>
         )}
-      </PageContainer>
-      <Modal open={Boolean(activeImage)} onClose={closeReplyImage} title="Prescription image">
+      </div>
+      <Modal open={Boolean(activeImage)} onClose={closeReplyImage} title={text.track.imageTitle}>
         {activeImage && activeImageUrl && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Button type="button" variant="secondary" size="sm" onClick={() => setImageZoom((value) => Math.max(1, value - 0.25))} aria-label="Zoom out"><ZoomOut className="h-4 w-4" /></Button>
-                <Button type="button" variant="secondary" size="sm" onClick={() => setImageZoom((value) => Math.min(3, value + 0.25))} aria-label="Zoom in"><ZoomIn className="h-4 w-4" /></Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => setImageZoom((value) => Math.max(1, value - 0.25))} aria-label={text.track.zoomOut}><ZoomOut className="h-4 w-4" /></Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => setImageZoom((value) => Math.min(3, value + 0.25))} aria-label={text.track.zoomIn}><ZoomIn className="h-4 w-4" /></Button>
               </div>
               <div className="flex items-center gap-2">
-                <a href={activeImageUrl} download={activeImage.name} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 px-3 font-semibold text-sky-800"><Download className="h-4 w-4" /> Download</a>
+                <a href={activeImageUrl} download={activeImage.name} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 px-3 font-semibold text-sky-800"><Download className="h-4 w-4" /> {text.track.download}</a>
                 <Button type="button" variant="secondary" size="sm" onClick={() => {
                   const printWindow = window.open(activeImageUrl, "_blank");
                   printWindow?.addEventListener("load", () => printWindow.print(), { once: true });
-                }}><Printer className="h-4 w-4" /> Print</Button>
+                }}><Printer className="h-4 w-4" /> {text.track.print}</Button>
               </div>
             </div>
             {activeImage.mime === "application/pdf" ? (
-              <iframe title="Prescription PDF" src={activeImageUrl} className="h-[70vh] w-full rounded-xl border" style={{ transform: `scale(${imageZoom})`, transformOrigin: "top center" }} />
+              <iframe title={text.track.pdfTitle} src={activeImageUrl} className="h-[70vh] w-full rounded-xl border" style={{ transform: `scale(${imageZoom})`, transformOrigin: "top center" }} />
             ) : (
               <div className="max-h-[70vh] overflow-auto rounded-xl bg-slate-100 p-2 text-center">
-                <img src={activeImageUrl} alt="Doctor's prescription image" className="mx-auto max-h-full max-w-full object-contain" style={{ transform: `scale(${imageZoom})`, transformOrigin: "top center" }} />
+                <img src={activeImageUrl} alt={text.track.imageAlt} className="mx-auto max-h-full max-w-full object-contain" style={{ transform: `scale(${imageZoom})`, transformOrigin: "top center" }} />
               </div>
             )}
           </div>
         )}
       </Modal>
-    </PublicLayout>
+    </PatientLayout>
   );
 }

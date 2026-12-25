@@ -16,6 +16,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Square, Volume2, VolumeX } from "lucide-react";
+import { getPatientStrings, isPatientTtsSupported } from "../../content/patientLanguage";
 import { ApiError, synthesizeSpeech } from "../../lib/api";
 
 export type ListenButtonPace = "slow" | "normal";
@@ -33,6 +34,8 @@ export interface ListenButtonProps {
   text: string;
   /** BCP-47 language code, e.g. "mr-IN". */
   language: string;
+  /** Language for patient-facing controls; defaults to English for doctor-side usage. */
+  uiLanguage?: string;
   /** Whether the backend TTS is configured. If false, falls back to device voice. */
   ttsConfigured?: boolean;
   /** Override button label for accessibility. Defaults to "Listen". */
@@ -73,6 +76,7 @@ function stopAll() {
 export function ListenButton({
   text,
   language,
+  uiLanguage = "en-IN",
   ttsConfigured = false,
   label,
   initialPace = "normal",
@@ -81,6 +85,8 @@ export function ListenButton({
   onPlaybackStart,
   onPlaybackComplete,
 }: ListenButtonProps) {
+  const copy = getPatientStrings(uiLanguage).listen;
+  const supportedLanguage = isPatientTtsSupported(language);
   const [audioState, setAudioState] = useState<AudioState>("idle");
   const [pace, setPace] = useState<ListenButtonPace>(initialPace);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -182,7 +188,7 @@ export function ListenButton({
           URL.revokeObjectURL(url);
           objectUrlRef.current = null;
           setAudioState("error");
-          setErrorMsg("Could not play audio.");
+          setErrorMsg(copy.audioError);
           setSourceLabel(null);
         };
 
@@ -194,9 +200,7 @@ export function ListenButton({
         // Fall through to device voice if TTS not configured or language unsupported
         if (code !== "ai_not_configured" && code !== "tts_language_unsupported") {
           setAudioState("error");
-          setErrorMsg(
-            err instanceof ApiError ? err.message : "Could not load audio."
-          );
+          setErrorMsg(uiLanguage === "en-IN" && err instanceof ApiError ? err.message : copy.audioError);
           return;
         }
         // Otherwise fall through to device voice
@@ -207,7 +211,7 @@ export function ListenButton({
     const used = await tryDeviceSpeech();
     if (!used) {
       setAudioState("error");
-      setErrorMsg("Audio is not available for this language yet.");
+      setErrorMsg(copy.audioUnavailable);
     }
   }
 
@@ -215,12 +219,16 @@ export function ListenButton({
   const isLoading = audioState === "loading";
   const ariaStatus =
     audioState === "loading"
-      ? "Loading audio"
+      ? copy.loadingAudio
       : audioState === "playing"
-        ? "Playing"
+        ? copy.playing
         : audioState === "error"
-          ? errorMsg ?? "Could not play"
+          ? errorMsg ?? copy.audioError
           : "";
+
+  if (!supportedLanguage) {
+    return <p role="note" className={`text-sm text-slate-600 ${className}`}>{copy.audioUnavailable}</p>;
+  }
 
   return (
     <div className={`inline-flex flex-wrap items-center gap-2 ${className}`}>
@@ -229,7 +237,7 @@ export function ListenButton({
         <div
           className="flex items-center gap-1 rounded-lg border border-ink-200 bg-ink-50 p-0.5"
           role="group"
-          aria-label="Playback speed"
+          aria-label={copy.playbackSpeed}
         >
           {(["slow", "normal"] as ListenButtonPace[]).map((p) => (
             <button
@@ -243,7 +251,7 @@ export function ListenButton({
                   : "text-ink-700 hover:bg-ink-100"
               }`}
             >
-              {p === "slow" ? "Slow" : "Normal"}
+              {p === "slow" ? copy.slow : copy.normal}
             </button>
           ))}
         </div>
@@ -255,10 +263,10 @@ export function ListenButton({
           type="button"
           onClick={handleStop}
           className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-ink-300 bg-white px-4 text-small font-semibold text-ink-800 hover:bg-ink-50 cursor-pointer"
-          aria-label="Stop audio"
+          aria-label={copy.stopAudio}
         >
           <Square className="h-4 w-4 text-brand-600" aria-hidden="true" />
-          Stop
+          {copy.stop}
         </button>
       ) : (
         <button
@@ -266,7 +274,7 @@ export function ListenButton({
           onClick={() => void handlePlay()}
           disabled={isLoading || !text.trim()}
           className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 text-small font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          aria-label={label ?? "Listen"}
+          aria-label={label ?? copy.listen}
           aria-busy={isLoading}
         >
           {isLoading ? (
@@ -277,7 +285,7 @@ export function ListenButton({
           ) : (
             <Volume2 className="h-4 w-4" aria-hidden="true" />
           )}
-          {isLoading ? "Loading…" : (label ?? "Listen")}
+          {isLoading ? copy.loading : (label ?? copy.listen)}
         </button>
       )}
 
@@ -286,11 +294,11 @@ export function ListenButton({
         <span className="inline-flex items-center gap-1 rounded-full bg-info-50 px-2 py-0.5 text-caption font-semibold text-info-800">
           {sourceLabel === "ai" ? (
             <>
-              <span aria-hidden="true">✦</span> AI voice
+              <span aria-hidden="true">✦</span> {copy.aiVoice}
             </>
           ) : (
             <>
-              <VolumeX className="h-3 w-3" aria-hidden="true" /> Device voice
+              <VolumeX className="h-3 w-3" aria-hidden="true" /> {copy.deviceVoice}
             </>
           )}
         </span>

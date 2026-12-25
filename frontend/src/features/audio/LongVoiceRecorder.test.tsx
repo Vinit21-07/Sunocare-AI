@@ -82,7 +82,7 @@ describe("LongVoiceRecorder", () => {
 
     render(<LongVoiceRecorder mode="patient" language="en-IN" />);
 
-    expect(screen.getByText("Could not transcribe this part, tap to retry")).toBeInTheDocument();
+    expect(screen.getByText("Could not transcribe this part, tap to retry.")).toBeInTheDocument();
     expect(screen.getByLabelText("Your words (editable after transcription)")).toHaveProperty("readOnly", true);
     fireEvent.click(screen.getByRole("button", { name: "Retry part 3" }));
     expect(retrySegment).toHaveBeenCalledWith(2);

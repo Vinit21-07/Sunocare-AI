@@ -1,11 +1,12 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
+from app.core.languages import get_language, is_selectable
 from app.core.rate_limit import login_rate_limiter
 from app.core.security import decode_access_token, hash_password, set_auth_cookie, verify_password
 from app.db.session import get_db
@@ -23,6 +24,18 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 class SpeakingLanguageRequest(BaseModel):
     language: Literal["en-IN", "hi-IN", "mr-IN"]
+
+
+class InterfaceLanguageRequest(BaseModel):
+    language: str
+
+    @field_validator("language")
+    @classmethod
+    def validate_language(cls, value: str) -> str:
+        code = value.strip()
+        if get_language(code) is None or not is_selectable(code):
+            raise ValueError("Choose an available interface language.")
+        return code
 
 
 def _set_session_cookie(
@@ -173,6 +186,21 @@ def change_password(
 def me(current_user: User = Depends(get_current_user)) -> UserResponse:
     """Return the currently authenticated user."""
     return UserResponse.model_validate(current_user)
+
+
+@router.put("/interface-language")
+def update_interface_language(
+    payload: InterfaceLanguageRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Save the doctor's preferred interface language to the account."""
+    if current_user.role != UserRole.DOCTOR:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Doctor account required.")
+    current_user.interface_language = payload.language
+    db.add(current_user)
+    db.commit()
+    return {"interface_language": payload.language}
 
 
 @router.put("/speaking-language")

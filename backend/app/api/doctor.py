@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
+from app.api.translate import get_translation_provider_dep
 from app.core.rate_limit import reply_file_rate_limiter
 from app.db.session import get_db
 from app.models.user import User, UserRole
@@ -29,6 +30,7 @@ from app.services.doctor_dashboard_service import (
     review_consultation,
 )
 from app.services.file_service import upload_reply_file
+from app.providers.translate.base import TranslationProvider
 
 router = APIRouter(prefix="/doctor", tags=["doctor"])
 
@@ -89,6 +91,7 @@ async def doctor_reply_consultation(
     payload: DoctorReplyRequest,
     current_user: User = Depends(require_role(UserRole.DOCTOR)),
     db: Session = Depends(get_db),
+    translator: TranslationProvider = Depends(get_translation_provider_dep),
 ) -> DoctorConsultationDetail:
     """Reply to a consultation and translate to the patient's language when configured."""
     return await reply_to_consultation(
@@ -102,6 +105,7 @@ async def doctor_reply_consultation(
         translated_text=payload.translated_text,
         translated_language=payload.translated_language,
         file_ids=payload.file_ids,
+        translator=translator,
     )
 
 

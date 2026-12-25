@@ -6,9 +6,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
+from app.api.translate import get_translation_provider_dep
+from app.core.languages import has_translation
 from app.core.rate_limit import file_upload_rate_limiter
 from app.db.session import get_db
 from app.models.user import User, UserRole
+from app.providers.translate.base import TranslationProvider, TranslationProviderError
 from app.models.consultation import Consultation, ConsultationStatus
 from app.models.consultation_file import ConsultationFile
 from app.schemas.intake import (
@@ -172,9 +175,10 @@ def intake_status(
 
 
 @router.get("/reply", response_model=PatientReplyResponse)
-def get_patient_reply(
+async def get_patient_reply(
     current_user: User = Depends(require_role(UserRole.PATIENT)),
     db: Session = Depends(get_db),
+    translator: TranslationProvider = Depends(get_translation_provider_dep),
 ) -> PatientReplyResponse:
     """Return the latest doctor's reply and sanitized reply-file metadata for this patient."""
     consultation = db.scalar(
@@ -189,9 +193,27 @@ def get_patient_reply(
     if consultation is None:
         return PatientReplyResponse()
 
+    source_language = consultation.doctor_reply_source_lang or "en-IN"
+    target_language = consultation.patient_language or "en-IN"
     if consultation.patient_reply_seen_at is None:
         consultation.patient_reply_seen_at = datetime.now(timezone.utc)
         db.commit()
+    translation_failed = False
+    if (
+        consultation.doctor_reply_text
+        and source_language != target_language
+        and consultation.doctor_reply_lang != target_language
+    ):
+        try:
+            if not has_translation(source_language) or not has_translation(target_language):
+                raise ValueError("Unsupported translation language")
+            result = await translator.translate(consultation.doctor_reply_text, source_language, target_language)
+            consultation.doctor_reply_translated = result.translated_text
+            consultation.doctor_reply_lang = target_language
+            db.add(consultation)
+            db.commit()
+        except (TranslationProviderError, ValueError, RuntimeError):
+            translation_failed = True
     files = db.scalars(
         select(ConsultationFile)
         .where(
@@ -205,6 +227,7 @@ def get_patient_reply(
         text_language=consultation.doctor_reply_source_lang,
         translated_text=consultation.doctor_reply_translated,
         translated_language=consultation.doctor_reply_lang,
+        translation_failed=translation_failed or bool(consultation.doctor_reply_text and source_language != target_language and consultation.doctor_reply_lang != target_language),
         advice_level=consultation.doctor_advice_level,
         followup_text=consultation.doctor_followup_text,
         replied_at=consultation.replied_at,

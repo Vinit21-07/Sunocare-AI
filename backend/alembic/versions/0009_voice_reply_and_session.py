@@ -17,6 +17,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.add_column("users", sa.Column("speaking_language", sa.String(length=16), nullable=True))
+
     op.add_column(
         "consultations",
         sa.Column("voice_listen_consent", sa.Boolean(), nullable=False, server_default="false"),
@@ -45,4 +46,5 @@ def downgrade() -> None:
     op.drop_column("consultations", "doctor_reply_source_lang")
     op.drop_column("consultations", "audio_segment_seconds")
     op.drop_column("consultations", "voice_listen_consent")
+
     op.drop_column("users", "speaking_language")

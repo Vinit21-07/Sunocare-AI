@@ -1,0 +1,2 @@
+import type { PatientStrings } from "./patient.en";
+export const patientMai: Partial<PatientStrings> = { language: { label: "भाषा", chooseTitle: "अपन भाषा चुनू", continue: "आगू बढ़ू", english: "अंग्रेजी", hindi: "हिन्दी", marathi: "मराठी", beta: "बीटा", searchPlaceholder: "भाषाक नाम खोजू…", noLanguageResults: "मेल खाइत भाषा नहि भेटल।", textOnly: "एहि भाषामे पढ़ि सुनाबय उपलब्ध नहि अछि। जवाब लिखित रूपमे उपलब्ध अछि।" } };

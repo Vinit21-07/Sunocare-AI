@@ -31,8 +31,7 @@ class TranslateRequest(BaseModel):
     def validate_language_pair(self) -> "TranslateRequest":
         if self.source_language == self.target_language:
             raise ValueError("Source and target languages must be different.")
-        if "en-IN" not in (self.source_language, self.target_language):
-            raise ValueError("At least one side of the translation must be English (en-IN).")
+
         return self
 
 

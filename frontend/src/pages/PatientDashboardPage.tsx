@@ -10,10 +10,9 @@ import {
   Mic,
   Pause,
   Play,
-  PhoneCall,
   RefreshCw,
 } from "lucide-react";
-import { AppShell } from "../components/layout";
+import { PatientLayout } from "../components/layout/PatientLayout";
 import {
   Alert,
   Badge,
@@ -23,16 +22,14 @@ import {
   CardBody,
   CardHeader,
   EmptyState,
-  LanguageChip,
   Skeleton,
-  AIGeneratedBadge,
   ListenButton,
 } from "../components/ui";
-import { patientNavItems } from "../config/navigation";
 import { formatAccessCode } from "../content/intakeTranslations";
+import { getPatientLanguage, getPatientLanguageName, getPatientStrings, savePatientLanguage, type PatientLanguage } from "../content/patientLanguage";
 import { useAuth } from "../features/auth/AuthContext";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
-import { type ConsultationStatus, fetchAiStatus, fetchIntakeStatus } from "../lib/api";
+import { type ConsultationStatus, fetchAiStatus, fetchIntakeStatus, saveIntakeDraft, translateText } from "../lib/api";
 import { clearSavedRole } from "../lib/roleStorage";
 import { fetchPatientReply, getPatientReplyFileUrl } from "../lib/api";
 
@@ -43,31 +40,21 @@ const statusBadgeVariant: Record<ConsultationStatus, BadgeVariant> = {
   replied: "success",
 };
 
-const statusLabel: Record<ConsultationStatus, string> = {
-  draft: "Draft",
-  submitted: "Sent — awaiting doctor",
-  reviewed: "Seen by doctor",
-  replied: "Doctor replied",
-};
-
-const langLabels: Record<string, { native: string; english: string }> = {
-  "mr-IN": { native: "मराठी", english: "Marathi" },
-  "hi-IN": { native: "हिन्दी", english: "Hindi" },
-  "en-IN": { native: "English", english: "English" },
-};
-
 export function PatientDashboardPage() {
-  useDocumentMeta({
-    title: "Patient Home — SunoCare AI",
-    description: "Describe your problem or check your doctor's reply without signing in.",
-  });
-
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [language, setLanguage] = useState<PatientLanguage>(() => getPatientLanguage() ?? "en-IN");
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  const [languageSaveError, setLanguageSaveError] = useState(false);
   const [voiceSpeed, setVoiceSpeed] = useState(1);
   const [voicePlaying, setVoicePlaying] = useState(false);
+  const [replyTranslation, setReplyTranslation] = useState<string | null>(null);
+  const [replyTranslationFailed, setReplyTranslationFailed] = useState(false);
+  const [replyTranslationLoading, setReplyTranslationLoading] = useState(false);
   const replyAudioRef = useRef<HTMLAudioElement>(null);
+  const languageInitialized = useRef(false);
+  const replyTranslationKey = useRef<string | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ["intake", "status"],
@@ -85,6 +72,61 @@ export function PatientDashboardPage() {
   });
 
   const aiStatusQuery = useQuery({ queryKey: ["ai", "status"], queryFn: fetchAiStatus });
+  const text = getPatientStrings(language);
+
+  useDocumentMeta({ title: `${text.dashboard.title} — SunoCare AI`, description: text.dashboard.intro });
+
+  useEffect(() => {
+    if (languageInitialized.current || !statusQuery.data) return;
+    const storedLanguage = statusQuery.data.patient_language ?? getPatientLanguage() ?? "en-IN";
+    setLanguage(savePatientLanguage(storedLanguage));
+    languageInitialized.current = true;
+  }, [statusQuery.data]);
+
+  useEffect(() => {
+    const reply = replyQuery.data;
+    if (!reply?.text) {
+      replyTranslationKey.current = null;
+      setReplyTranslation(null);
+      setReplyTranslationFailed(false);
+      setReplyTranslationLoading(false);
+      return;
+    }
+    const sourceLanguage = reply.text_language ?? statusQuery.data?.patient_language ?? language;
+    const translationKey = `${reply.text}|${sourceLanguage}|${language}`;
+    if (replyTranslationKey.current === translationKey && (replyTranslation || replyTranslationFailed || replyTranslationLoading)) return;
+    replyTranslationKey.current = translationKey;
+    const sameLanguage = sourceLanguage.split("-")[0].toLowerCase() === language.split("-")[0].toLowerCase();
+    const storedMatches = reply.translated_text && reply.translated_language?.split("-")[0].toLowerCase() === language.split("-")[0].toLowerCase();
+    if (storedMatches) {
+      setReplyTranslation(reply.translated_text);
+      setReplyTranslationFailed(false);
+      setReplyTranslationLoading(false);
+      return;
+    }
+    if (sameLanguage) {
+      setReplyTranslation(null);
+      setReplyTranslationFailed(false);
+      setReplyTranslationLoading(false);
+      return;
+    }
+    let active = true;
+    setReplyTranslation(null);
+    setReplyTranslationFailed(false);
+    setReplyTranslationLoading(true);
+    void translateText({ text: reply.text, source_language: sourceLanguage, target_language: language })
+      .then((result) => { if (active) setReplyTranslation(result.translated_text); })
+      .catch(() => { if (active) setReplyTranslationFailed(true); })
+      .finally(() => { if (active) setReplyTranslationLoading(false); });
+    return () => { active = false; };
+  }, [language, replyQuery.data, statusQuery.data?.patient_language, replyTranslation, replyTranslationFailed, replyTranslationLoading]);
+
+  const changeLanguage = (nextLanguage: PatientLanguage) => {
+    setLanguage(savePatientLanguage(nextLanguage));
+    if (statusQuery.data?.status === "draft") {
+      void saveIntakeDraft({ patient_language: nextLanguage }).catch(() => setLanguageSaveError(true));
+    }
+  };
 
   const handleSwitchRole = async () => {
     clearSavedRole();
@@ -94,60 +136,57 @@ export function PatientDashboardPage() {
 
   const accessCode = statusQuery.data?.access_code ?? user?.access_code ?? null;
   const formattedCode = accessCode ? formatAccessCode(accessCode) : null;
-  const langCode = statusQuery.data?.patient_language ?? "en-IN";
-  const langMeta = langLabels[langCode] ?? { native: langCode, english: langCode };
+  const langCode = language;
+  const ttsLanguages = aiStatusQuery.data?.tts.languages ?? [];
   const reply = replyQuery.data;
+  const replySpeechLanguage = replyTranslation ? langCode : reply?.text_language ?? statusQuery.data?.patient_language ?? langCode;
   const replyVoice = reply?.files.find((file) => file.kind === "rx_voice");
   useEffect(() => {
     if (replyAudioRef.current) replyAudioRef.current.playbackRate = voiceSpeed;
   }, [replyVoice?.id, voiceSpeed]);
   const adviceLabels: Record<string, string> = {
-    come_now: "Come in today",
-    within_2_3_days: "Visit within 2–3 days",
-    visit_within_2_3_days: "Visit within 2–3 days",
-    routine: "Routine follow-up",
-    emergency_go_now: "Go to emergency / hospital now",
-    not_selected: "Not stated",
+    ...text.dashboard.adviceLevels,
+    visit_within_2_3_days: text.dashboard.adviceLevels.within_2_3_days,
+    not_selected: text.common.notStated,
   };
+  const lastSubmission = statusQuery.data?.submitted_at
+    ? new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(statusQuery.data.submitted_at))
+    : null;
 
   const handleCopyCode = async () => {
     if (!formattedCode) return;
-    await navigator.clipboard?.writeText(formattedCode);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
+    setCopyError(false);
+    try {
+      if (!navigator.clipboard) throw new Error("clipboard unavailable");
+      await navigator.clipboard.writeText(formattedCode);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopyError(true);
+    }
   };
 
   return (
-    <AppShell
-      pageTitle="Patient Home"
-      navItems={patientNavItems}
-      userName="Guest Patient"
-      userRole="patient"
-      onSignOut={handleSwitchRole}
-    >
+    <PatientLayout language={language} onLanguageChange={changeLanguage}>
       <div className="space-y-6">
-        {/* Emergency strip */}
-        <Alert variant="warning">
-          <div className="flex flex-wrap items-center gap-2">
-            <PhoneCall className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="font-semibold">Emergency? Call 112 now.</span>
-            <span>SunoCare AI helps you communicate and does not diagnose or prescribe.</span>
-          </div>
-        </Alert>
+        {statusQuery.isError && <Alert variant="warning">{text.dashboard.statusError}</Alert>}
+        {copyError && <Alert variant="warning">{text.dashboard.copyError}</Alert>}
+        {languageSaveError && <Alert variant="warning">{text.dashboard.statusError}</Alert>}
 
         {reply && (reply.text || reply.files.length > 0) && (
           <Card className="border-brand-200">
             <CardBody className="space-y-4">
               <div className="flex items-center gap-2">
                 <MessageSquare className="h-5 w-5 text-brand-700" aria-hidden="true" />
-                <h2 className="text-lg font-bold">Your doctor&apos;s reply</h2>
-                {statusQuery.data?.reply_unseen && <span className="h-2.5 w-2.5 rounded-full bg-rose-600" aria-label="New reply" />}
+                <h2 className="text-lg font-bold">{text.dashboard.yourReply}</h2>
+                {statusQuery.data?.reply_unseen && <span className="h-2.5 w-2.5 rounded-full bg-rose-600" aria-label={text.dashboard.newReply} />}
               </div>
-              {reply.advice_level && <p className="rounded-xl bg-sky-50 p-3 font-semibold text-sky-900">{adviceLabels[reply.advice_level] ?? "Not stated"}</p>}
-              {reply.translated_text && <div className="space-y-2 rounded-xl bg-slate-50 p-3"><AIGeneratedBadge /><p className="whitespace-pre-wrap">{reply.translated_text}</p></div>}
-              {!reply.translated_text && reply.text && <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3">{reply.text}</p>}
-              {reply.translated_text && reply.text && <p className="whitespace-pre-wrap text-sm text-slate-600">Doctor&apos;s original ({reply.text_language || "language not stated"}): {reply.text}</p>}
-              {(reply.translated_text || reply.text) && <ListenButton text={reply.translated_text || reply.text || ""} language={reply.translated_language || langCode} ttsConfigured={Boolean(aiStatusQuery.data?.tts_configured)} label="Listen to doctor's reply" />}
+              {reply.advice_level && <p className="rounded-xl bg-sky-50 p-3 font-semibold text-sky-900">{adviceLabels[reply.advice_level] ?? text.common.notStated}</p>}
+              {replyTranslationLoading && <p role="status" className="text-sm text-slate-600">{text.wizard.translationLoading}</p>}
+              {replyTranslation && <div className="space-y-2 rounded-xl bg-slate-50 p-3"><Badge variant="info">{text.wizard.translationLabel}</Badge><p className="whitespace-pre-wrap">{replyTranslation}</p><p className="text-xs text-slate-500">{text.wizard.translationNote}</p></div>}
+              {replyTranslationFailed && reply.text && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm">{text.dashboard.translationUnavailable}</p>}
+              {reply.text && <p className="whitespace-pre-wrap rounded-xl border border-slate-200 p-3 text-sm"><strong>{text.dashboard.originalReply} ({reply.text_language ? getPatientLanguageName(reply.text_language, language) : text.dashboard.languageNotStated}):</strong> {reply.text}</p>}
+              {(replyTranslation || reply.text) && <ListenButton text={replyTranslation || reply.text || ""} language={replyTranslation ? langCode : reply.text_language ?? statusQuery.data?.patient_language ?? langCode} uiLanguage={langCode} ttsConfigured={Boolean(aiStatusQuery.data?.tts_configured && ttsLanguages.includes(replySpeechLanguage))} label={text.dashboard.listenReply} />}
               {replyVoice && (
                 <div className="space-y-2">
                   <button type="button" className="min-h-14 w-full rounded-xl bg-sky-700 px-5 text-lg font-bold text-white" onClick={() => {
@@ -155,22 +194,22 @@ export function PatientDashboardPage() {
                     else replyAudioRef.current?.pause();
                   }}>
                     {voicePlaying ? <Pause className="mr-2 inline h-5 w-5" /> : <Play className="mr-2 inline h-5 w-5" />}
-                    {voicePlaying ? "Pause doctor's voice" : "Play doctor's voice"}
+                    {voicePlaying ? text.dashboard.pauseVoice : text.dashboard.playVoice}
                   </button>
-                  <audio ref={replyAudioRef} controls preload="none" className="w-full" src={getPatientReplyFileUrl(replyVoice.id)} onPlay={() => setVoicePlaying(true)} onPause={() => setVoicePlaying(false)} onEnded={() => setVoicePlaying(false)} />
-                  <label className="flex items-center gap-2 text-sm">Playback speed
-                    <select value={voiceSpeed} onChange={(event) => setVoiceSpeed(Number(event.target.value))} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3"><option value={0.75}>Slow</option><option value={1}>Normal</option></select>
+                  <audio ref={replyAudioRef} preload="none" className="hidden" src={getPatientReplyFileUrl(replyVoice.id)} onPlay={() => setVoicePlaying(true)} onPause={() => setVoicePlaying(false)} onEnded={() => setVoicePlaying(false)} />
+                  <label className="flex items-center gap-2 text-sm">{text.dashboard.playbackSpeed}
+                    <select value={voiceSpeed} onChange={(event) => setVoiceSpeed(Number(event.target.value))} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3"><option value={0.75}>{text.dashboard.slow}</option><option value={1}>{text.dashboard.normal}</option></select>
                   </label>
                 </div>
               )}
               {reply.files.filter((file) => file.kind === "rx_image").map((file) => (
                 <a key={file.id} href={getPatientReplyFileUrl(file.id)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-4 font-semibold text-sky-800">
-                  {file.mime === "application/pdf" ? "Open prescription PDF" : "Open prescription image"}
+                  {file.mime === "application/pdf" ? text.dashboard.openPdf : text.dashboard.openImage}
                 </a>
               ))}
-              {reply.followup_text && <p className="text-sm">Follow-up: {reply.followup_text}</p>}
-              <p className="rounded-xl border border-slate-200 p-3 text-sm">This is a doctor&apos;s note, not a legal e-prescription.</p>
-              <Link to="/track" className="font-semibold text-brand-700 underline">Open full reply, view images, and print</Link>
+              {reply.followup_text && <p className="text-sm">{text.dashboard.followup}: {reply.followup_text}</p>}
+              <p className="rounded-xl border border-slate-200 p-3 text-sm">{text.dashboard.replyNotice}</p>
+              <Link to="/track" className="font-semibold text-brand-700 underline">{text.dashboard.fullReply}</Link>
             </CardBody>
           </Card>
         )}
@@ -180,15 +219,14 @@ export function PatientDashboardPage() {
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-2 max-w-xl">
               <div className="flex flex-wrap items-center gap-2">
-                <LanguageChip nativeName={langMeta.native} englishName={langMeta.english} />
-                <Badge variant="neutral">No login required</Badge>
+                <Badge variant="info">{getPatientLanguageName(langCode, language)}</Badge>
+                <Badge variant="neutral">{text.dashboard.noLogin}</Badge>
               </div>
               <h1 className="font-display text-h1 font-extrabold text-white">
-                How can we help today?
+                {text.dashboard.headline}
               </h1>
               <p className="text-body text-brand-50">
-                Speak in your own language or tap where it hurts. Your doctor will review it and
-                reply here.
+                {text.dashboard.intro}
               </p>
             </div>
             <Link to="/start" className="shrink-0">
@@ -199,7 +237,7 @@ export function PatientDashboardPage() {
                 leftIcon={<Mic className="h-5 w-5" aria-hidden="true" />}
                 rightIcon={<ArrowRight className="h-5 w-5" aria-hidden="true" />}
               >
-                Describe your problem
+                {text.dashboard.describeProblem}
               </Button>
             </Link>
           </div>
@@ -209,7 +247,7 @@ export function PatientDashboardPage() {
         <div className="grid gap-6 md:grid-cols-2">
           <Card>
             <CardHeader>
-              <h2 className="text-h4 font-semibold text-ink-900">Your access code</h2>
+              <h2 className="text-h4 font-semibold text-ink-900">{text.dashboard.accessCode}</h2>
             </CardHeader>
             <CardBody className="space-y-4">
               {statusQuery.isLoading ? (
@@ -217,7 +255,7 @@ export function PatientDashboardPage() {
               ) : formattedCode ? (
                 <>
                   <p className="text-small text-ink-600">
-                    Save this 8-character code to check your doctor&apos;s reply on any phone.
+                    {text.dashboard.saveCode}
                   </p>
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-brand-50/70 p-4">
                     <span className="font-mono text-h2 font-extrabold tracking-widest text-brand-800">
@@ -236,13 +274,13 @@ export function PatientDashboardPage() {
                         )
                       }
                     >
-                      {copied ? "Copied" : "Copy"}
+                      {copied ? text.dashboard.copied : text.dashboard.copy}
                     </Button>
                   </div>
                 </>
               ) : (
                 <p className="text-small text-ink-600">
-                  Your 8-character code will appear here once you start describing your problem.
+                  {text.dashboard.codeAfterStart}
                 </p>
               )}
             </CardBody>
@@ -250,7 +288,7 @@ export function PatientDashboardPage() {
 
           <Card>
             <CardHeader className="flex items-center justify-between gap-2">
-              <h2 className="text-h4 font-semibold text-ink-900">Check doctor&apos;s reply</h2>
+              <h2 className="text-h4 font-semibold text-ink-900">{text.dashboard.checkDoctorReply}</h2>
               <MessageSquare className="h-5 w-5 text-brand-600" aria-hidden="true" />
             </CardHeader>
             <CardBody className="space-y-4">
@@ -259,37 +297,40 @@ export function PatientDashboardPage() {
               ) : statusQuery.data?.id && statusQuery.data.status ? (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-small font-medium text-ink-700">Last submission</span>
+                    <span className="text-small font-medium text-ink-700">{text.dashboard.lastSubmission}{lastSubmission ? `: ${lastSubmission}` : ""}</span>
                     <Badge variant={statusBadgeVariant[statusQuery.data.status]}>
-                      {statusLabel[statusQuery.data.status]}
+                      {text.dashboard.status[statusQuery.data.status]}
                     </Badge>
                   </div>
                   {(statusQuery.data.questions?.some((q) => !q.answer_text) ?? false) && (
                     <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-small font-semibold text-amber-900">
                       <span className="h-2.5 w-2.5 rounded-full bg-amber-600 shrink-0" aria-hidden="true" />
-                      <span>The doctor asked you a question</span>
+                      <span>{text.dashboard.doctorQuestion}</span>
                     </div>
                   )}
                   {statusQuery.data.doctor_reply_text && (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-small text-ink-900">
-                      {statusQuery.data.doctor_reply_translated ?? statusQuery.data.doctor_reply_text}
+                      {replyTranslationLoading ? text.dashboard.translationLoading : null}
+                      {replyTranslation && <><Badge variant="info">{text.wizard.translationLabel}</Badge><p className="mt-2 whitespace-pre-wrap">{replyTranslation}</p><p className="mt-1 text-xs text-slate-600">{text.wizard.translationNote}</p></>}
+                      {replyTranslationFailed && <p className="mb-2">{text.dashboard.translationUnavailable}</p>}
+                      <p className="whitespace-pre-wrap">{statusQuery.data.doctor_reply_text}</p>
                     </div>
                   )}
                   <Link to="/track" className="inline-block">
                     <Button variant="primary" size="md">
-                      Open reply tracker
+                      {text.dashboard.openTracker}
                     </Button>
                   </Link>
                 </div>
               ) : (
                 <EmptyState
                   icon={<Clock className="h-6 w-6" aria-hidden="true" />}
-                  title="No consultation sent yet"
-                  description="Tap Describe your problem above, or enter an existing code."
+                  title={text.dashboard.noConsultation}
+                  description={text.dashboard.emptyDescription}
                   action={
                     <Link to="/track">
                       <Button variant="secondary" size="sm">
-                        Enter an access code
+                        {text.dashboard.enterCode}
                       </Button>
                     </Link>
                   }
@@ -306,10 +347,10 @@ export function PatientDashboardPage() {
             className="inline-flex items-center gap-1.5 text-caption font-medium text-ink-500 hover:text-brand-700 hover:underline cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Switch role</span>
+            <span>{text.dashboard.switchRole}</span>
           </button>
         </div>
       </div>
-    </AppShell>
+    </PatientLayout>
   );
 }

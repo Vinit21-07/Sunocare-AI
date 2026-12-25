@@ -197,7 +197,7 @@ def test_intake_draft_submit_doctor_claim_race_review_and_reply(
     assert rep.json()["status"] == "replied"
     assert rep.json()["doctor_reply_translated"] == "[mr-IN] Please rest and drink water."
 
-    # A reply without a doctor-reviewed translation preserves original text only.
+    # A reply without a supplied translation preserves the doctor's original when the service is unavailable.
     rep_no_tr = client.post(
         f"/api/doctor/consultations/{cid}/reply",
         json={"text": "Follow up tomorrow.", "text_language": "mr-IN", "attested": True},
@@ -206,3 +206,4 @@ def test_intake_draft_submit_doctor_claim_race_review_and_reply(
     assert rep_no_tr.status_code == 200
     assert rep_no_tr.json()["doctor_reply_text"] == "Follow up tomorrow."
     assert rep_no_tr.json()["doctor_reply_translated"] is None
+    assert rep_no_tr.json()["doctor_reply_translation_failed"] is True

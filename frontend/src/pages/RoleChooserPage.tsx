@@ -6,6 +6,7 @@ import { useAuth } from "../features/auth/AuthContext";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
 import { getSavedRole, setSavedRole } from "../lib/roleStorage";
 
+
 const GREETINGS = ["नमस्कार", "नमस्ते", "Welcome", "வணக்கம்", "নমস্কার", "నమస్కారం"];
 
 export function RoleChooserPage() {

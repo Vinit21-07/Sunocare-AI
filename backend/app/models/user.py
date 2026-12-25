@@ -72,6 +72,7 @@ class User(Base):
         index=True,
     )
     speaking_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    interface_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
     token_version: Mapped[int] = mapped_column(
         Integer,
         default=1,
