@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +22,20 @@ class Consultation(Base):
     """Patient consultation record storing patient-confirmed details and doctor replies."""
 
     __tablename__ = "consultations"
+    __table_args__ = (
+        CheckConstraint("severity IS NULL OR severity BETWEEN 0 AND 10", name="ck_consultations_severity_0_10"),
+        CheckConstraint("audio_segment_seconds >= 0", name="ck_consultations_audio_segment_seconds_nonnegative"),
+        CheckConstraint("symptoms IS NULL OR jsonb_typeof(symptoms) = 'array'", name="ck_consultations_symptoms_array"),
+        CheckConstraint("body_areas IS NULL OR jsonb_typeof(body_areas) = 'array'", name="ck_consultations_body_areas_array"),
+        CheckConstraint("intake_details IS NULL OR jsonb_typeof(intake_details) = 'object'", name="ck_consultations_intake_details_object"),
+        CheckConstraint("extracted_facts IS NULL OR jsonb_typeof(extracted_facts) = 'array'", name="ck_consultations_extracted_facts_array"),
+
+        Index("ix_consultations_open_queue_cursor", "submitted_at", "created_at", "id", postgresql_where=text("status = 'submitted' AND doctor_id IS NULL")),
+        Index("ix_consultations_doctor_status_submitted_cursor", "doctor_id", "status", "submitted_at", "created_at", "id", postgresql_where=text("doctor_id IS NOT NULL")),
+        Index("ix_consultations_doctor_replied_cursor", "doctor_id", "replied_at", "created_at", "id", postgresql_where=text("status = 'replied' AND doctor_id IS NOT NULL")),
+        Index("ix_consultations_patient_latest_cursor", "patient_id", "submitted_at", "created_at", "id"),
+        Index("ix_consultations_doctor_scope_cursor", "doctor_id", "created_at", "id", postgresql_where=text("status IN ('submitted', 'reviewed')")),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -86,6 +100,9 @@ class Consultation(Base):
     replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     readback_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    extracted_facts: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    patient_facts_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    doctor_facts_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

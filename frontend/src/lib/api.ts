@@ -314,6 +314,11 @@ export interface DoctorQueueItem {
   submitted_at: string | null;
 }
 
+export interface DoctorQueuePage {
+  items: DoctorQueueItem[];
+  next_cursor: string | null;
+}
+
 export interface DoctorActivityPoint {
   date: string;
   submitted_count: number;
@@ -358,6 +363,12 @@ export interface IntakeDraftPayload {
   medicines_text?: string | null;
 }
 
+export interface ExtractedPatientFact {
+  category: "symptom" | "duration" | "negation" | "medicines" | "allergies";
+  value: string;
+  quote: string;
+}
+
 export interface IntakeConsultationResponse {
   id: string;
   status: ConsultationStatus;
@@ -376,6 +387,9 @@ export interface IntakeConsultationResponse {
   allergies_text: string | null;
   medicines_text: string | null;
   submitted_at: string | null;
+  extracted_facts?: ExtractedPatientFact[] | null;
+  patient_facts_confirmed_at?: string | null;
+  translation_warnings?: string[];
   doctor_reply_text: string | null;
   doctor_reply_translated: string | null;
   doctor_reply_lang: string | null;
@@ -513,6 +527,9 @@ export interface DoctorConsultationDetail {
   consent_at: string | null;
   submitted_at: string | null;
   claimed_at: string | null;
+  extracted_facts?: ExtractedPatientFact[] | null;
+  patient_facts_confirmed_at?: string | null;
+  doctor_facts_approved_at?: string | null;
   intake_details?: IntakeDetailsData | null;
   callback_consent?: boolean;
   callback_phone?: string | null;
@@ -635,9 +652,10 @@ export async function saveIntakeDraft(
   });
 }
 
-export async function submitIntake(): Promise<IntakeConsultationResponse> {
+export async function submitIntake(idempotencyKey?: string): Promise<IntakeConsultationResponse> {
   return requestJson<IntakeConsultationResponse>("/api/intake/submit", {
     method: "POST",
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
   });
 }
 
@@ -648,9 +666,13 @@ export async function fetchIntakeStatus(): Promise<IntakeStatusResponse> {
 }
 
 export async function fetchDoctorQueue(
-  scope: "open" | "mine" | "replied"
-): Promise<DoctorQueueItem[]> {
-  return requestJson<DoctorQueueItem[]>(`/api/doctor/queue?scope=${scope}`, {
+  scope: "open" | "mine" | "replied",
+  cursor?: string | null,
+  limit = 50
+): Promise<DoctorQueuePage> {
+  const params = new URLSearchParams({ scope, limit: String(limit) });
+  if (cursor) params.set("cursor", cursor);
+  return requestJson<DoctorQueuePage>(`/api/doctor/queue?${params.toString()}`, {
     method: "GET",
   });
 }
@@ -690,10 +712,12 @@ export async function replyToConsultation(
     translatedLanguage?: string | null;
     attested?: boolean;
     fileIds?: string[];
+    idempotencyKey?: string;
   } = {}
 ): Promise<DoctorConsultationDetail> {
   return requestJson<DoctorConsultationDetail>(`/api/doctor/consultations/${id}/reply`, {
     method: "POST",
+    headers: options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : undefined,
     body: JSON.stringify({
       text,
       advice_level: adviceLevel,
@@ -900,6 +924,18 @@ export async function synthesizeSpeech(payload: TTSPayload): Promise<ArrayBuffer
   }
 
   return response.arrayBuffer();
+}
+
+export async function extractPatientFacts(): Promise<IntakeConsultationResponse> {
+  return requestJson<IntakeConsultationResponse>("/api/intake/facts/extract", { method: "POST" });
+}
+
+export async function confirmPatientFacts(): Promise<IntakeConsultationResponse> {
+  return requestJson<IntakeConsultationResponse>("/api/intake/facts/confirm", { method: "POST" });
+}
+
+export async function approvePatientFacts(id: string): Promise<DoctorConsultationDetail> {
+  return requestJson<DoctorConsultationDetail>(`/api/doctor/consultations/${id}/facts/approve`, { method: "POST" });
 }
 
 export async function confirmReadback(): Promise<void> {

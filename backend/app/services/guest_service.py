@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.languages import is_selectable
+from app.models.idempotency import IdempotencyRecord
+from app.models.language_capability import TranslationCache
 from app.models.patient_profile import PatientProfile
 from app.models.user import User, UserRole
 
@@ -104,6 +106,8 @@ def purge_expired_guests(db: Session) -> int:
             User.guest_expires_at <= now,
         )
     )
+    db.execute(delete(TranslationCache).where(TranslationCache.expires_at <= now))
+    db.execute(delete(IdempotencyRecord).where(IdempotencyRecord.expires_at <= now))
     db.commit()
     deleted_count = int(result.rowcount or 0)
     if deleted_count > 0:

@@ -1,7 +1,7 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
@@ -13,12 +13,15 @@ from app.schemas.doctor import (
     DoctorConsultationDetail,
     DoctorDashboardResponse,
     DoctorQuestionCreateRequest,
-    DoctorQueueItem,
+
+    DoctorQueuePage,
     DoctorReplyRequest,
     DoctorReviewRequest,
 )
 from app.schemas.intake import ConsultationFileMeta, DoctorQuestionItem
+from app.services.idempotency_service import get_idempotent_response, save_idempotent_response
 from app.services.doctor_dashboard_service import (
+    approve_patient_facts,
     ask_doctor_question,
     claim_consultation,
     get_doctor_consultation_detail,
@@ -44,14 +47,17 @@ def doctor_dashboard(
     return get_doctor_dashboard(db, current_user)
 
 
-@router.get("/queue", response_model=list[DoctorQueueItem])
+@router.get("/queue", response_model=DoctorQueuePage)
 def doctor_queue(
     scope: Literal["open", "mine", "replied"] = Query(default="open"),
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=512),
     current_user: User = Depends(require_role(UserRole.DOCTOR)),
     db: Session = Depends(get_db),
-) -> list[DoctorQueueItem]:
-    """List consultations in the open queue, claimed by this doctor, or replied."""
-    return list_doctor_queue(db, current_user, scope)
+) -> DoctorQueuePage:
+    """List a cursor-paginated slice of open or this doctor's claimed consultations."""
+    items, next_cursor = list_doctor_queue(db, current_user, scope, limit=limit, cursor=cursor)
+    return DoctorQueuePage(items=items, next_cursor=next_cursor)
 
 
 @router.get("/consultations/{consultation_id}", response_model=DoctorConsultationDetail)
@@ -85,16 +91,39 @@ def doctor_review_consultation(
     return review_consultation(db, consultation_id, current_user, payload.doctor_note)
 
 
+@router.post("/consultations/{consultation_id}/facts/approve", response_model=DoctorConsultationDetail)
+def doctor_approve_patient_facts(
+    consultation_id: uuid.UUID,
+    current_user: User = Depends(require_role(UserRole.DOCTOR)),
+    db: Session = Depends(get_db),
+) -> DoctorConsultationDetail:
+    """Record that the claiming doctor approved the patient-confirmed cited facts."""
+    return approve_patient_facts(db, consultation_id, current_user)
+
+
 @router.post("/consultations/{consultation_id}/reply", response_model=DoctorConsultationDetail)
 async def doctor_reply_consultation(
     consultation_id: uuid.UUID,
     payload: DoctorReplyRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role(UserRole.DOCTOR)),
     db: Session = Depends(get_db),
     translator: TranslationProvider = Depends(get_translation_provider_dep),
 ) -> DoctorConsultationDetail:
-    """Reply to a consultation and translate to the patient's language when configured."""
-    return await reply_to_consultation(
+    """Reply to a consultation and translate to the patient's language when configured (idempotent when keyed)."""
+    payload_dict = payload.model_dump(mode="json")
+    scope = f"doctor_reply:{consultation_id}"
+    cached = get_idempotent_response(
+        db,
+        scope=scope,
+        actor_id=current_user.id,
+        idempotency_key=idempotency_key,
+        payload=payload_dict,
+    )
+    if cached is not None:
+        return DoctorConsultationDetail.model_validate(cached)
+
+    result = await reply_to_consultation(
         db,
         consultation_id,
         current_user,
@@ -107,6 +136,16 @@ async def doctor_reply_consultation(
         file_ids=payload.file_ids,
         translator=translator,
     )
+    save_idempotent_response(
+        db,
+        scope=scope,
+        actor_id=current_user.id,
+        idempotency_key=idempotency_key,
+        payload=payload_dict,
+        status_code=status.HTTP_200_OK,
+        response_body=result.model_dump(mode="json"),
+    )
+    return result
 
 
 @router.post(

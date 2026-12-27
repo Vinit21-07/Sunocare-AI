@@ -1,12 +1,12 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import clsx from "clsx";
-import { Check, Search } from "lucide-react";
+
+import { LanguageDropdown } from "../components/ui/LanguageDropdown";
+import { getPatientLanguage, getPatientLanguageMetadata, getPatientStrings, normalizePatientLanguage, patientLanguageOptions, savePatientLanguage } from "../content/patientLanguage";
 import { AppShell } from "../components/layout";
 import {
   Alert,
-  Badge,
   Button,
   Card,
   CardBody,
@@ -16,7 +16,7 @@ import {
   Skeleton,
   useToast,
 } from "../components/ui";
-import { patientNavItems } from "../config/navigation";
+import { localizedPatientNavItems } from "../config/navigation";
 import { useAuth } from "../features/auth/AuthContext";
 import {
   ApiError,
@@ -43,8 +43,8 @@ export function PatientProfilePage() {
 
   const [fullName, setFullName] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
-  const [preferredLanguage, setPreferredLanguage] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [preferredLanguage, setPreferredLanguage] = useState<string>(() => getPatientLanguage() ?? "en-IN");
+  const strings = getPatientStrings(preferredLanguage);
   const [initialized, setInitialized] = useState(false);
 
   const [fieldErrors, setFieldErrors] = useState<{
@@ -54,26 +54,17 @@ export function PatientProfilePage() {
   }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
 
   useEffect(() => {
     if (profileQuery.data && !initialized) {
       setFullName(profileQuery.data.full_name);
       setDateOfBirth(profileQuery.data.date_of_birth ?? "");
-      setPreferredLanguage(profileQuery.data.preferred_language ?? "");
+      setPreferredLanguage(normalizePatientLanguage(profileQuery.data.preferred_language ?? getPatientLanguage() ?? "en-IN"));
       setInitialized(true);
     }
   }, [profileQuery.data, initialized]);
 
-  const filteredLanguages = useMemo(() => {
-    const items = languagesQuery.data ?? [];
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (lang) =>
-        lang.english_name.toLowerCase().includes(q) ||
-        lang.native_name.toLowerCase().includes(q)
-    );
-  }, [languagesQuery.data, searchQuery]);
 
   const hasChanges = useMemo(() => {
     if (!profileQuery.data) return false;
@@ -96,6 +87,7 @@ export function PatientProfilePage() {
     if (isSaving || !isFormValid || !hasChanges) return;
 
     setFormError(null);
+    setSavedNotice(false);
     setFieldErrors({});
     setIsSaving(true);
 
@@ -107,52 +99,52 @@ export function PatientProfilePage() {
       });
 
       queryClient.setQueryData(["patient", "profile"], updated);
+      savePatientLanguage(normalizePatientLanguage(updated.preferred_language ?? preferredLanguage));
       await queryClient.invalidateQueries({ queryKey: ["patient", "dashboard"] });
       await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
 
+      setSavedNotice(true);
       toast({
-        title: "Profile saved",
-        description: "Your preferred language and details have been updated.",
+        title: strings.profile.saved,
+        description: strings.profile.savedDescription,
         variant: "success",
       });
     } catch (err) {
       if (err instanceof ApiError) {
-        setFormError(err.message);
+        setFormError(err.status >= 500 ? strings.profile.saveErrorTitle : err.message);
         setFieldErrors({
           full_name: err.fieldErrors.full_name,
           preferred_language: err.fieldErrors.preferred_language,
           date_of_birth: err.fieldErrors.date_of_birth,
         });
       } else {
-        setFormError("Unable to save profile right now. Please try again.");
+        setFormError(strings.profile.saveError);
       }
     } finally {
       setIsSaving(false);
     }
   };
 
-  const displayName = profileQuery.data?.full_name ?? user?.full_name ?? "Patient";
+  const displayName = profileQuery.data?.full_name ?? user?.full_name ?? strings.profile.patientName;
   const isLoading = profileQuery.isLoading || languagesQuery.isLoading;
   const isError = profileQuery.isError || languagesQuery.isError;
 
   return (
     <AppShell
-      pageTitle="Profile"
-      navItems={patientNavItems}
+      pageTitle={strings.profile.title}
+      navItems={localizedPatientNavItems(strings.nav)}
       userName={displayName}
       userRole="patient"
       onSignOut={handleSignOut}
     >
       <div className="space-y-6">
         <div>
-          <h1 className="text-h1 font-bold text-ink-900">Your profile</h1>
-          <p className="mt-1 text-body text-ink-600">
-            Manage your name, optional date of birth, and preferred consultation language.
-          </p>
+          <h1 className="text-h1 font-bold text-ink-900">{strings.profile.title}</h1>
+          <p className="mt-1 text-body text-ink-600">{strings.profile.description}</p>
         </div>
 
         {isLoading && (
-          <div className="space-y-4" aria-label="Loading profile">
+          <div className="space-y-4" aria-label={strings.common.loading} role="status">
             <Skeleton variant="rectangular" className="h-44 rounded-2xl" />
             <Skeleton variant="rectangular" className="h-64 rounded-2xl" />
           </div>
@@ -160,8 +152,8 @@ export function PatientProfilePage() {
 
         {isError && (
           <ErrorState
-            title="Could not load profile"
-            message="We could not load your profile or language list. Please try again."
+            title={strings.profile.loadErrorTitle}
+            message={strings.profile.loadError}
             onRetry={() => {
               void profileQuery.refetch();
               void languagesQuery.refetch();
@@ -170,20 +162,21 @@ export function PatientProfilePage() {
         )}
 
         {!isLoading && !isError && profileQuery.data && (
-          <form onSubmit={handleSubmit} noValidate className="space-y-6">
+          <form onSubmit={handleSubmit} noValidate className="space-y-6" aria-label={strings.profile.title}>
             {formError && (
-              <Alert variant="danger" title="Could not save profile">
+              <Alert variant="danger" title={strings.profile.saveErrorTitle}>
                 {formError}
               </Alert>
             )}
+            {savedNotice && <Alert variant="success">{strings.profile.savedDescription}</Alert>}
 
             <Card>
               <CardHeader>
-                <h2 className="text-h4 font-semibold text-ink-900">Personal details</h2>
+                <h2 className="text-h4 font-semibold text-ink-900">{strings.profile.details}</h2>
               </CardHeader>
               <CardBody className="grid gap-5 sm:grid-cols-2">
                 <Input
-                  label="Full name"
+                  label={strings.profile.fullName}
                   name="full_name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
@@ -191,22 +184,22 @@ export function PatientProfilePage() {
                 />
 
                 <Input
-                  label="Email address"
+                  label={strings.profile.email}
                   name="email"
                   value={profileQuery.data.email}
                   readOnly
                   disabled
-                  hint="Email cannot be changed here."
+                  hint={strings.profile.emailHint}
                 />
 
                 <div className="sm:col-span-2 max-w-xs">
                   <Input
-                    label="Date of birth"
+                    label={strings.profile.dateOfBirth}
                     name="date_of_birth"
                     type="date"
                     value={dateOfBirth}
                     onChange={(e) => setDateOfBirth(e.target.value)}
-                    hint="Optional. Helps your doctor. You can leave this blank."
+                    hint={strings.profile.dateHint}
                     error={fieldErrors.date_of_birth}
                   />
                 </div>
@@ -215,27 +208,19 @@ export function PatientProfilePage() {
 
             <Card>
               <CardHeader className="space-y-1">
-                <h2 className="text-h4 font-semibold text-ink-900">Preferred language</h2>
-                <p className="text-small text-ink-600">
-                  The app interface is in English for now. This setting controls the language you
-                  speak and receive translations in.
-                </p>
+                <h2 className="text-h4 font-semibold text-ink-900">{strings.profile.preferredLanguage}</h2>
+                <p className="text-small text-ink-600">{strings.profile.languageDescription}</p>
               </CardHeader>
               <CardBody className="space-y-4">
-                <div className="relative max-w-md">
-                  <Input
-                    label="Search languages"
-                    name="language_search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search in English or native script (e.g., Marathi, मराठी)..."
-                    className="pl-10"
-                  />
-                  <Search
-                    className="pointer-events-none absolute left-3 top-[38px] h-4 w-4 text-ink-400"
-                    aria-hidden="true"
-                  />
-                </div>
+                <LanguageDropdown
+                  options={patientLanguageOptions}
+                  value={preferredLanguage || "en-IN"}
+                  onChange={(value) => setPreferredLanguage(value)}
+                  label={strings.language.label}
+                  searchPlaceholder={strings.language.searchPlaceholder}
+                  betaLabel={strings.language.beta}
+                  noResults={strings.language.noLanguageResults}
+                />
 
                 {fieldErrors.preferred_language && (
                   <p role="alert" className="text-small font-medium text-danger-700">
@@ -243,71 +228,13 @@ export function PatientProfilePage() {
                   </p>
                 )}
 
-                <div
-                  role="radiogroup"
-                  aria-label="Preferred consultation language"
-                  className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-                >
-                  {filteredLanguages.map((lang) => {
-                    const isSelected = preferredLanguage === lang.code;
-                    const isPlanned = !lang.selectable;
-
-                    return (
-                      <button
-                        key={lang.code}
-                        type="button"
-                        role="radio"
-                        aria-checked={isSelected}
-                        aria-disabled={isPlanned}
-                        disabled={isPlanned}
-                        onClick={() => {
-                          if (!isPlanned) {
-                            setPreferredLanguage(lang.code);
-                          }
-                        }}
-                        className={clsx(
-                          "flex flex-col justify-between gap-2 rounded-xl border p-4 text-left transition-colors duration-150",
-                          isPlanned
-                            ? "cursor-not-allowed border-ink-200 bg-ink-50/70 opacity-65"
-                            : isSelected
-                              ? "cursor-pointer border-brand-600 bg-brand-50/70 ring-2 ring-brand-600"
-                              : "cursor-pointer border-ink-200 bg-white hover:border-brand-300 hover:bg-brand-50/30"
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2 w-full">
-                          <div>
-                            <p className="text-h4 font-semibold text-ink-900">
-                              {lang.native_name}
-                            </p>
-                            <p className="text-small text-ink-600">{lang.english_name}</p>
-                          </div>
-                          {isSelected && (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white">
-                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <Badge variant={isPlanned ? "neutral" : "info"}>
-                            {isPlanned ? "Planned" : "In development"}
-                          </Badge>
-                          {isPlanned && (
-                            <span className="text-caption text-ink-500">
-                              Planned: not available yet
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                <p className="text-caption text-ink-600">{getPatientLanguageMetadata(preferredLanguage).beta ? strings.language.beta : strings.profile.languageAvailable}</p>
               </CardBody>
             </Card>
 
             <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-2xl border border-ink-200/90 bg-white/90 p-4 shadow-md backdrop-blur-md">
               <p className="text-caption text-ink-600">
-                {hasChanges ? "You have unsaved changes." : "All changes saved."}
+                {hasChanges ? strings.profile.unsavedChanges : savedNotice ? strings.profile.saved : ""}
               </p>
               <Button
                 type="submit"
@@ -316,7 +243,7 @@ export function PatientProfilePage() {
                 loading={isSaving}
                 disabled={!hasChanges || !isFormValid}
               >
-                Save profile
+                {strings.profile.save}
               </Button>
             </div>
           </form>

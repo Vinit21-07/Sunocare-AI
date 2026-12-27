@@ -6,12 +6,18 @@ from fastapi.responses import Response
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_role
 from app.core.config import Settings, get_settings
 from app.core.languages import has_tts
 from app.core.rate_limit import tts_rate_limiter
 from app.db.session import get_db
 from app.models.user import User
+from app.providers.bhashini import BhashiniLanguageProvider
+from app.providers.resilience import (
+    CircuitOpenError,
+    ProviderBackpressureError,
+    call_with_fallback,
+)
 from app.providers.tts.base import (
     TTSAuthError,
     TTSLanguageUnsupported,
@@ -105,8 +111,28 @@ async def synthesize_speech(
     text_len = len(payload.text)
     start = time.monotonic()
 
+    attempts = [
+        ("primary", lambda: provider.synthesize(payload.text, payload.language, payload.pace))
+    ]
+    if settings.bhashini_configured:
+        bhashini = BhashiniLanguageProvider(
+            settings.BHASHINI_USER_ID,
+            settings.BHASHINI_ULCA_API_KEY,
+            pipeline_id=settings.BHASHINI_PIPELINE_ID,
+            config_url=settings.BHASHINI_CONFIG_URL,
+            inference_url=settings.BHASHINI_INFERENCE_URL,
+        )
+        attempts.append(
+            ("bhashini", lambda: bhashini.synthesize(payload.text, payload.language, payload.pace))
+        )
+
     try:
-        result = await provider.synthesize(payload.text, payload.language, payload.pace)
+        result = await call_with_fallback(
+            "tts",
+            attempts,
+            transient_exceptions=(TTSTimeout, TTSUnavailable, TTSRateLimited),
+            max_retries_per_provider=1,
+        )
     except TTSNotConfigured:
         logger.info("tts_request status=not_configured lang=%s len=%d", payload.language, text_len)
         raise HTTPException(
@@ -157,7 +183,17 @@ async def synthesize_speech(
                 "errors": [],
             },
         ) from None
-    except (TTSAuthError, TTSUnavailable):
+    except ProviderBackpressureError:
+        logger.warning("tts_request status=backpressure lang=%s len=%d", payload.language, text_len)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "detail": "Speech service is currently busy. Please retry shortly.",
+                "code": "ai_backpressure",
+                "errors": [],
+            },
+        ) from None
+    except (TTSAuthError, TTSUnavailable, CircuitOpenError):
         logger.warning("tts_request status=upstream_error lang=%s len=%d", payload.language, text_len)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -194,7 +230,7 @@ async def synthesize_speech(
 @router.post("/readback-confirm")
 def confirm_readback(
     _payload: ReadbackConfirmRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role("patient")),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     """Record that the patient confirmed the read-back on the review screen."""

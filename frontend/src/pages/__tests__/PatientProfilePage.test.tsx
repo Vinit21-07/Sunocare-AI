@@ -96,42 +96,46 @@ afterEach(() => {
 });
 
 describe("PatientProfilePage", () => {
-  it("disables planned languages and allows selecting Marathi, Hindi, and English", async () => {
+  it("offers language selection through the searchable dropdown", async () => {
+    vi.spyOn(api, "fetchPatientProfile").mockResolvedValue({
+      full_name: "Aarav Kulkarni",
+      email: "aarav@example.com",
+      preferred_language: "en-IN",
+      date_of_birth: null,
+      profile_complete: false,
+    });
     renderProfilePage();
 
-    const tamilOption = await screen.findByRole("radio", { name: /tamil/i });
-    expect(tamilOption).toBeDisabled();
-    expect(tamilOption).toHaveAttribute("aria-disabled", "true");
-
-    const marathiOption = screen.getByRole("radio", { name: /marathi/i });
-    const hindiOption = screen.getByRole("radio", { name: /hindi/i });
-    const englishOption = screen.getByRole("radio", { name: /english/i });
-
-    expect(marathiOption).not.toBeDisabled();
-    expect(hindiOption).not.toBeDisabled();
-    expect(englishOption).not.toBeDisabled();
-
-    // Save is disabled until a language is chosen
-    const saveBtn = screen.getByRole("button", { name: /save profile/i });
-    expect(saveBtn).toBeDisabled();
-
+    await screen.findByText("Preferred language");
+    const dropdown = screen.getAllByRole("button").find((button) => button.getAttribute("aria-haspopup") === "listbox");
+    expect(dropdown).toBeDefined();
+    fireEvent.click(dropdown!);
+    const searchInput = screen.getByRole("combobox", { name: /search by language name/i });
+    fireEvent.change(searchInput, { target: { value: "Marathi" } });
+    const marathiOption = screen.getByRole("option", { name: /marathi/i });
+    expect(marathiOption).toHaveAttribute("dir", "ltr");
     fireEvent.click(marathiOption);
-    expect(marathiOption).toHaveAttribute("aria-checked", "true");
-    expect(saveBtn).not.toBeDisabled();
+
+    expect(dropdown).toHaveTextContent("Marathi");
+    expect(dropdown).toHaveTextContent("मराठी");
   });
 
   it("search finds a language by native and English name", async () => {
     renderProfilePage();
 
-    const searchInput = await screen.findByLabelText(/search languages/i);
+    await screen.findByText("Preferred language");
+    const dropdown = screen.getAllByRole("button").find((button) => button.getAttribute("aria-haspopup") === "listbox");
+    expect(dropdown).toBeDefined();
+    fireEvent.click(dropdown!);
+    const searchInput = screen.getByRole("combobox", { name: /search by language name/i });
     fireEvent.change(searchInput, { target: { value: "मराठी" } });
 
-    expect(screen.getByRole("radio", { name: /marathi/i })).toBeInTheDocument();
-    expect(screen.queryByRole("radio", { name: /tamil/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /marathi/i })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /tamil/i })).not.toBeInTheDocument();
 
     fireEvent.change(searchInput, { target: { value: "Tamil" } });
-    expect(screen.getByRole("radio", { name: /tamil/i })).toBeInTheDocument();
-    expect(screen.queryByRole("radio", { name: /marathi/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /tamil/i })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /marathi/i })).not.toBeInTheDocument();
   });
 
   it("displays server error when saving fails", async () => {
@@ -143,9 +147,12 @@ describe("PatientProfilePage", () => {
 
     renderProfilePage();
 
-    const marathiOption = await screen.findByRole("radio", { name: /marathi/i });
-    fireEvent.click(marathiOption);
-    fireEvent.click(screen.getByRole("button", { name: /save profile/i }));
+    await screen.findByText("Preferred language");
+    const dropdown = screen.getAllByRole("button").find((button) => button.getAttribute("aria-haspopup") === "listbox");
+    expect(dropdown).toBeDefined();
+    fireEvent.click(dropdown!);
+    fireEvent.click(screen.getByRole("option", { name: /marathi/i }));
+    fireEvent.submit(document.querySelector("form")!);
 
     await waitFor(() => {
       expect(screen.getByText("Full name is too short.")).toBeInTheDocument();

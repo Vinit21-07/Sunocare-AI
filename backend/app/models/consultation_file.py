@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,6 +12,10 @@ class ConsultationFile(Base):
     """Patient-uploaded report or photo stored safely in PostgreSQL (never on disk)."""
 
     __tablename__ = "consultation_files"
+    __table_args__ = (
+        CheckConstraint("size_bytes >= 0", name="ck_consultation_files_size_nonnegative"),
+        Index("ix_consultation_files_consultation_created", "consultation_id", "created_at", "id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

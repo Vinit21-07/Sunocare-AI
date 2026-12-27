@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,8 @@ from app.schemas.intake import (
 )
 from app.schemas.intake_details import IntakeDetailsPatchRequest
 from app.services.file_service import delete_consultation_file, upload_consultation_file, upload_patient_voice
+from app.services.fact_extraction_service import extract_patient_facts, translation_safety_warnings
+from app.services.idempotency_service import get_idempotent_response, save_idempotent_response
 from app.services.intake_service import (
     answer_doctor_question,
     get_latest_intake_status,
@@ -48,7 +50,9 @@ def save_intake_draft(
 ) -> IntakeConsultationResponse:
     """Create or update the guest patient's open consultation draft."""
     draft = upsert_intake_draft(db, current_user, payload)
-    return IntakeConsultationResponse.model_validate(draft)
+    response = IntakeConsultationResponse.model_validate(draft)
+    response.translation_warnings = translation_safety_warnings(draft.transcript_original or "", draft.translation_en)
+    return response
 
 
 @router.put("/details", response_model=IntakeConsultationResponse)
@@ -59,7 +63,9 @@ def patch_intake_details(
 ) -> IntakeConsultationResponse:
     """Merge one or more clinical intake sections into the open draft."""
     draft = merge_intake_details(db, current_user, payload)
-    return IntakeConsultationResponse.model_validate(draft)
+    response = IntakeConsultationResponse.model_validate(draft)
+    response.translation_warnings = translation_safety_warnings(draft.transcript_original or "", draft.translation_en)
+    return response
 
 
 @router.post("/files", response_model=ConsultationFileMeta, status_code=status.HTTP_201_CREATED)
@@ -117,14 +123,71 @@ def remove_intake_file(
     delete_consultation_file(db, current_user, file_id)
 
 
-@router.post("/submit", response_model=IntakeConsultationResponse)
-def submit_intake(
+@router.post("/facts/extract", response_model=IntakeConsultationResponse)
+async def extract_intake_facts(
     current_user: User = Depends(require_role(UserRole.PATIENT)),
     db: Session = Depends(get_db),
 ) -> IntakeConsultationResponse:
-    """Submit the patient's open consultation draft to the doctor queue."""
+    """Extract source-cited facts from the patient's own original transcript; failure is non-blocking."""
+    draft = get_or_create_open_draft(db, current_user)
+    original = draft.transcript_original or ""
+    draft.extracted_facts = await extract_patient_facts(original)
+    draft.patient_facts_confirmed_at = None
+    draft.doctor_facts_approved_at = None
+    db.commit()
+    db.refresh(draft)
+    response = IntakeConsultationResponse.model_validate(draft)
+    response.translation_warnings = translation_safety_warnings(draft.transcript_original or "", draft.translation_en)
+    return response
+
+
+@router.post("/facts/confirm", response_model=IntakeConsultationResponse)
+def confirm_intake_facts(
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> IntakeConsultationResponse:
+    """Record explicit patient confirmation on their own open draft."""
+    draft = get_or_create_open_draft(db, current_user)
+    if draft.extracted_facts is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Extracted facts are not available to confirm.")
+    draft.patient_facts_confirmed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(draft)
+    response = IntakeConsultationResponse.model_validate(draft)
+    response.translation_warnings = translation_safety_warnings(draft.transcript_original or "", draft.translation_en)
+    return response
+
+
+@router.post("/submit", response_model=IntakeConsultationResponse)
+def submit_intake(
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> IntakeConsultationResponse:
+    """Submit the patient's open consultation draft to the doctor queue (idempotent when keyed)."""
+    cached = get_idempotent_response(
+        db,
+        scope="intake_submit",
+        actor_id=current_user.id,
+        idempotency_key=idempotency_key,
+        payload={"action": "submit"},
+    )
+    if cached is not None:
+        return IntakeConsultationResponse.model_validate(cached)
+
     submitted = submit_intake_draft(db, current_user)
-    return IntakeConsultationResponse.model_validate(submitted)
+    response = IntakeConsultationResponse.model_validate(submitted)
+    response.translation_warnings = translation_safety_warnings(submitted.transcript_original or "", submitted.translation_en)
+    save_idempotent_response(
+        db,
+        scope="intake_submit",
+        actor_id=current_user.id,
+        idempotency_key=idempotency_key,
+        payload={"action": "submit"},
+        status_code=status.HTTP_200_OK,
+        response_body=response.model_dump(mode="json"),
+    )
+    return response
 
 
 @router.get("/status", response_model=IntakeStatusResponse)

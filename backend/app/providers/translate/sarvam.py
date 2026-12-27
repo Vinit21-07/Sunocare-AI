@@ -24,6 +24,23 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।॥])\s+")
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
+_NEGATION_EN_RE = re.compile(
+    r"\b(?:no|not|never|none|neither|nor|without|don't|doesn't|didn't|can't|cannot|won't|isn't|aren't|wasn't|weren't)\b",
+    re.IGNORECASE,
+)
+_NEGATION_INDIC_TOKENS: Final[tuple[str, ...]] = (
+    "नहीं", "नाही", "नको", "ना", "न", "मत", "बिना", "नाहीत", "नसणे", "कधीही नाही",
+    "না", "নয়", "নেই", "ના", "નથી", "இல்லை", "లేదు", "కాదు", "ഇല്ല", "अल्‍ल", "नहि", "نہیں", "نه",
+)
+
+
+def has_negation_marker(text: str) -> bool:
+    """Detect common English or Indic negation markers for deterministic safety checks."""
+    if _NEGATION_EN_RE.search(text):
+        return True
+    lowered = text.lower()
+    return any(tok in lowered for tok in _NEGATION_INDIC_TOKENS)
+
 
 def split_into_sentence_chunks(text: str, max_chunk_chars: int) -> list[str]:
     """Group whole sentences into chunks <= max_chunk_chars without cutting a sentence in half."""
@@ -71,6 +88,9 @@ def detect_translation_warnings(
         target_numbers = set(extract_number_tokens(translated_text))
         if any(num not in target_numbers for num in source_numbers):
             warnings.append("numbers_may_have_changed")
+
+    if has_negation_marker(source_text) != has_negation_marker(translated_text):
+        warnings.append("negations_may_have_changed")
 
     return warnings
 

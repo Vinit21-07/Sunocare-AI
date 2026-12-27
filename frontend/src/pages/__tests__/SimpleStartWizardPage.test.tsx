@@ -67,19 +67,20 @@ describe("simple patient start flow", () => {
       access_code: "ABCD2345",
     } as never);
 
+    const text = getPatientStrings("en-IN");
     renderWizard();
-    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    fireEvent.click(screen.getByRole("button", { name: /choose your language/i }));
+    fireEvent.click(screen.getByRole("option", { name: /English.*English/ }));
     expect(aiStatusSpy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect(await screen.findByRole("heading", { name: /before you begin/i })).toBeInTheDocument();
     await waitFor(() => expect(aiStatusSpy).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByLabelText(/i understand and agree/i));
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
-    expect(await screen.findByRole("heading", { name: /tell us in your own words/i })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /type instead/i }));
-    fireEvent.change(screen.getByLabelText(/type your words instead/i), { target: { value: "My head hurts." } });
-    fireEvent.click(screen.getByRole("button", { name: /continue to basic details/i }));
+    expect(await screen.findByRole("heading", { name: text.wizard.intakeModeTitle })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: new RegExp(`^${text.wizard.modeType}\\s`) })[0]);
+    fireEvent.change(screen.getByLabelText(text.wizard.typeWords), { target: { value: "My head hurts." } });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(text.wizard.continueDetails) }));
     expect(await screen.findByRole("heading", { name: /a few basic details/i })).toBeInTheDocument();
     expect(screen.queryByLabelText(/describe your problem/i)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/preferred name/i), { target: { value: "Asha" } });
@@ -123,8 +124,10 @@ describe("simple patient start flow", () => {
   it.each([
     { language: "hi-IN", chooserLabel: "Hindi|हिन्दी" },
     { language: "mr-IN", chooserLabel: "Marathi|मराठी" },
-  ])("completes the patient flow in $language", async ({ language, chooserLabel }) => {
+  ])("completes the patient flow in $language", async ({ language }) => {
     const labels = getPatientStrings(language);
+    window.localStorage.clear();
+    window.localStorage.setItem("sunocare_patient_language", language);
     vi.spyOn(api, "fetchCurrentUser").mockResolvedValue(null);
     vi.spyOn(api, "startGuestSession").mockResolvedValue({ access_code: "ABCD2345", expires_at: "2026-12-26T10:00:00Z" });
     vi.spyOn(api, "fetchAiStatus").mockResolvedValue({
@@ -134,6 +137,7 @@ describe("simple patient start flow", () => {
       tts: { available: false, provider: null, model: null, languages: [] },
     });
     vi.spyOn(api, "fetchIntakeFiles").mockResolvedValue([]);
+    vi.spyOn(api, "extractPatientFacts").mockResolvedValue({ extracted_facts: [], translation_warnings: [] } as never);
     vi.spyOn(api, "saveIntakeDraft").mockResolvedValue({
       id: "consultation-1",
       status: "draft",
@@ -166,21 +170,22 @@ describe("simple patient start flow", () => {
     } as never);
 
     renderWizard();
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(chooserLabel) }));
     fireEvent.click(screen.getByRole("button", { name: labels.language.continue }));
+    await waitFor(() => expect(api.startGuestSession).toHaveBeenCalledWith(language));
     expect(await screen.findByRole("heading", { name: labels.wizard.consentTitle })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: labels.wizard.consentAgree }));
     fireEvent.click(screen.getByRole("button", { name: labels.common.continue }));
-    expect(await screen.findByRole("heading", { name: labels.wizard.speakTitle })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: labels.audio.typeInstead }));
+    expect(await screen.findByRole("heading", { name: labels.wizard.intakeModeTitle })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: new RegExp(labels.wizard.modeType) })[0]);
     fireEvent.change(screen.getByLabelText(labels.wizard.typeWords), { target: { value: "माझे डोके दुखते" } });
     fireEvent.click(screen.getByRole("button", { name: labels.wizard.continueDetails }));
     expect(await screen.findByRole("heading", { name: labels.wizard.detailsTitle })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: labels.wizard.review }));
     expect(await screen.findByRole("heading", { name: labels.wizard.reviewTitle })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: labels.wizard.confirmFacts }));
     fireEvent.click(screen.getByRole("checkbox", { name: labels.wizard.sendWithoutListening }));
     fireEvent.click(screen.getByRole("button", { name: labels.wizard.send }));
-    expect(await screen.findByLabelText(labels.wizard.accessCode)).toHaveTextContent("ABCD-2345");
+    expect(await screen.findByText("ABCD-2345")).toBeInTheDocument();
     expect(document.documentElement.lang).toBe(language);
   });
 });

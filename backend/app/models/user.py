@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Enum, Index, Integer, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -20,6 +20,9 @@ class User(Base):
     """User account model for doctor accounts and ephemeral guest patient sessions."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        Index("ix_users_guest_expiry_cleanup", "guest_expires_at", "id", postgresql_where=text("is_guest IS TRUE AND guest_expires_at IS NOT NULL")),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

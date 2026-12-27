@@ -15,6 +15,7 @@ import {
 import { PatientLayout } from "../components/layout/PatientLayout";
 import {
   Alert,
+  ErrorState,
   Badge,
   type BadgeVariant,
   Button,
@@ -59,7 +60,7 @@ export function PatientDashboardPage() {
   const statusQuery = useQuery({
     queryKey: ["intake", "status"],
     queryFn: fetchIntakeStatus,
-    retry: false,
+    retry: 2,
     refetchInterval: 15_000,
   });
 
@@ -68,7 +69,7 @@ export function PatientDashboardPage() {
     queryFn: fetchPatientReply,
     enabled: Boolean(statusQuery.data?.replied_at),
     refetchInterval: 15_000,
-    retry: false,
+    retry: 2,
   });
 
   const aiStatusQuery = useQuery({ queryKey: ["ai", "status"], queryFn: fetchAiStatus });
@@ -169,7 +170,9 @@ export function PatientDashboardPage() {
   return (
     <PatientLayout language={language} onLanguageChange={changeLanguage}>
       <div className="space-y-6">
-        {statusQuery.isError && <Alert variant="warning">{text.dashboard.statusError}</Alert>}
+        {statusQuery.isError && <ErrorState title={text.dashboard.statusErrorTitle} message={text.dashboard.statusError} retryLabel={text.dashboard.retry} onRetry={() => void statusQuery.refetch()} />}
+        {statusQuery.isFetching && !statusQuery.isLoading && <p role="status" className="text-sm text-slate-600">{text.common.loading}</p>}
+        {replyQuery.isError && <ErrorState title={text.dashboard.replyErrorTitle} message={text.dashboard.replyError} retryLabel={text.dashboard.retry} onRetry={() => void replyQuery.refetch()} />}
         {copyError && <Alert variant="warning">{text.dashboard.copyError}</Alert>}
         {languageSaveError && <Alert variant="warning">{text.dashboard.statusError}</Alert>}
 
@@ -183,7 +186,7 @@ export function PatientDashboardPage() {
               </div>
               {reply.advice_level && <p className="rounded-xl bg-sky-50 p-3 font-semibold text-sky-900">{adviceLabels[reply.advice_level] ?? text.common.notStated}</p>}
               {replyTranslationLoading && <p role="status" className="text-sm text-slate-600">{text.wizard.translationLoading}</p>}
-              {replyTranslation && <div className="space-y-2 rounded-xl bg-slate-50 p-3"><Badge variant="info">AI translation · {text.wizard.translationLabel}</Badge><p className="whitespace-pre-wrap">{replyTranslation}</p><p className="text-xs text-slate-500">{text.wizard.translationNote}</p></div>}
+              {replyTranslation && <div className="space-y-2 rounded-xl bg-slate-50 p-3"><Badge variant="info">{text.dashboard.aiTranslation}</Badge><p className="whitespace-pre-wrap">{replyTranslation}</p><p className="text-xs text-slate-500">{text.wizard.translationNote}</p></div>}
               {replyTranslationFailed && reply.text && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm">{text.dashboard.translationUnavailable}</p>}
               {reply.text && <p className="whitespace-pre-wrap rounded-xl border border-slate-200 p-3 text-sm"><strong>{text.dashboard.originalReply} ({reply.text_language ? getPatientLanguageName(reply.text_language, language) : text.dashboard.languageNotStated}):</strong> {reply.text}</p>}
               {(replyTranslation || reply.text) && <ListenButton text={replyTranslation || reply.text || ""} language={replyTranslation ? langCode : reply.text_language ?? statusQuery.data?.patient_language ?? langCode} uiLanguage={langCode} ttsConfigured={Boolean(aiStatusQuery.data?.tts_configured && ttsLanguages.includes(replySpeechLanguage))} label={text.dashboard.listenReply} />}

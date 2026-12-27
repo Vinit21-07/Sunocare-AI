@@ -106,11 +106,7 @@ export function LanguageDropdown({
         onClick={() => {
           setQuery("");
           setOpenedByKeyboard(false);
-          setOpen((current) => {
-            const next = !current;
-            if (next) window.setTimeout(() => searchRef.current?.focus(), 0);
-            return next;
-          });
+          setOpen((current) => !current);
         }}
         onKeyDown={onTriggerKeyDown}
         className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-current/30 bg-white px-3 text-left text-ink-900 shadow-sm hover:border-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"

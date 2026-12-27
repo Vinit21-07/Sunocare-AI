@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { Alert, Badge, Button, Card, CardBody, Input, ListenButton } from "../components/ui";
 import { LanguageDropdown } from "../components/ui/LanguageDropdown";
 import { PatientLayout } from "../components/layout/PatientLayout";
-import { formatAccessCode } from "../content/intakeTranslations";
+import { formatAccessCode, SYMPTOM_OPTIONS, BODY_AREAS } from "../content/intakeTranslations";
 import {
   formatPatientText,
   formatPatientNumber,
@@ -20,9 +20,18 @@ import { DictationButton } from "../features/audio/DictationButton";
 import { LongVoiceRecorder } from "../features/audio/LongVoiceRecorder";
 import type { ChunkRecorderStatus } from "../features/audio/useChunkedRecorder";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
+import { evaluateEmergencyWarning } from "../lib/emergencyRules";
+import {
+  createIdempotencyKey,
+  flushPendingOfflineDraft,
+  savePendingOfflineDraft,
+} from "../lib/offlineDraft";
+import { readAloudWithFallback } from "../lib/readAloud";
 import {
   type IntakeDetailsData,
+  confirmPatientFacts,
   confirmReadback,
+  extractPatientFacts,
   fetchCurrentUser,
   fetchAiStatus,
   patchIntakeDetails,
@@ -82,6 +91,11 @@ export function SimpleStartWizardPage() {
   const [translationLoading, setTranslationLoading] = useState(false);
   const [translationAttempted, setTranslationAttempted] = useState(false);
   const [typeInstead, setTypeInstead] = useState(false);
+  const [intakeMode, setIntakeMode] = useState<"speak" | "type" | "pictures">("speak");
+  const [pictureSymptoms, setPictureSymptoms] = useState<string[]>([]);
+  const [pictureBodyAreas, setPictureBodyAreas] = useState<string[]>([]);
+  const [picturePain, setPicturePain] = useState(0);
+  const [guidanceStarted, setGuidanceStarted] = useState(false);
   const [patientFullRecording, setPatientFullRecording] = useState<Blob | null>(null);
   const [voiceUploaded, setVoiceUploaded] = useState(false);
   const [sendWithoutVoice, setSendWithoutVoice] = useState(false);
@@ -97,6 +111,12 @@ export function SimpleStartWizardPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [translationError, setTranslationError] = useState(false);
+  const [extractedFacts, setExtractedFacts] = useState<Array<{ category: string; value: string; quote: string }> | null>(null);
+  const [factsConfirmed, setFactsConfirmed] = useState(false);
+  const [factsLoading, setFactsLoading] = useState(false);
+  const [factsFailed, setFactsFailed] = useState(false);
+  const [highlightedQuote, setHighlightedQuote] = useState<string | null>(null);
+  const [translationWarnings, setTranslationWarnings] = useState<string[]>([]);
   const allergyFieldRef = useRef<HTMLTextAreaElement>(null);
   const medicineFieldRef = useRef<HTMLTextAreaElement>(null);
 
@@ -129,6 +149,19 @@ export function SimpleStartWizardPage() {
     }).catch(() => undefined);
   }, [aiStatus, sessionReady]);
 
+  useEffect(() => {
+    const handleOnline = () => {
+      void flushPendingOfflineDraft().then((submitted) => {
+        if (submitted) {
+          setAccessCode(submitted.access_code ?? accessCode);
+          setStep(6);
+        }
+      }).catch(() => undefined);
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [accessCode]);
+
 
   useEffect(() => {
     if (!sessionReady || step !== 3 || (!transcriptOriginal && !transcriptEdited)) return;
@@ -159,10 +192,12 @@ export function SimpleStartWizardPage() {
     if (step !== 5 || !translationConfigured || selectedLanguage === "en-IN" || !transcriptOriginal.trim() || translationAttempted) return;
     setTranslationAttempted(true);
     setTranslationLoading(true);
+    setTranslationWarnings([]);
     void translateText({ text: transcriptOriginal, source_language: selectedLanguage, target_language: "en-IN" })
       .then((response) => {
         setTranslationEn(response.translated_text);
         setTranslationProvider(response.provider);
+        setTranslationWarnings(response.warnings ?? []);
         void saveIntakeDraft({ translation_en: response.translated_text, translation_provider: response.provider });
       })
       .catch(() => setTranslationError(true))
@@ -218,6 +253,33 @@ export function SimpleStartWizardPage() {
   const voiceSessionBusy = ["requesting", "recording", "paused", "processing"].includes(voiceStatus);
 
   const continueFromSpeak = async () => {
+    if (intakeMode === "pictures") {
+      const symptomText = pictureSymptoms.map((key) => {
+        const item = SYMPTOM_OPTIONS.find((symptom) => symptom.key === key);
+        return item?.labels[selectedLanguage as "en-IN" | "mr-IN" | "hi-IN"] ?? item?.labels["en-IN"] ?? key;
+      }).join(", ");
+      const bodyText = pictureBodyAreas.map((key) => {
+        const item = BODY_AREAS.find((area) => area.key === key);
+        const translated = item ? getPatientStrings(selectedLanguage).wizard.bodyAreas[key] : key;
+        return translated ?? item?.label ?? key;
+      }).join(", ");
+      const painText = `${getPatientStrings(selectedLanguage).wizard.painScale}: ${formatPatientNumber(picturePain, selectedLanguage)}/10 (${picturePain === 0 ? text.wizard.painNone : picturePain === 10 ? text.wizard.painWorst : ""})`;
+      const parts = [symptomText && `${text.wizard.symptomChoices}: ${symptomText}`, bodyText && `${text.wizard.bodyMap}: ${bodyText}`, painText].filter(Boolean);
+      const report = `${text.common.patientReported}: ${parts.join(". ")}`;
+      setTranscriptOriginal(report);
+      setTranscriptEdited(report);
+      try {
+        await saveIntakeDraft({ transcript_original: report, transcript_edited: report });
+        setErrorMessage(null);
+        setStep(4);
+      } catch {
+        setErrorMessage(text.wizard.errorWords);
+      }
+      return;
+    }
+    if (intakeMode === "type") {
+      setTypeInstead(true);
+    }
     if (voiceSessionBusy) {
       setErrorMessage(text.wizard.errorContinue);
       return;
@@ -241,6 +303,19 @@ export function SimpleStartWizardPage() {
     setErrorMessage(null);
     setStep(5);
     setTranslationAttempted(false);
+    setFactsConfirmed(false);
+    setFactsLoading(true);
+    setFactsFailed(false);
+    setExtractedFacts(null);
+    try {
+      const result = await extractPatientFacts();
+      setExtractedFacts(result.extracted_facts ?? []);
+    } catch {
+      setExtractedFacts(null);
+      setFactsFailed(true);
+    } finally {
+      setFactsLoading(false);
+    }
   };
 
   const readingsSummary = readings.measured_when === "not_measured"
@@ -299,25 +374,43 @@ export function SimpleStartWizardPage() {
     setErrorMessage(null);
     try {
       const original = transcriptOriginal.trim() ? transcriptOriginal : transcriptEdited;
+      if (factsConfirmed) await confirmPatientFacts();
       if (confirmReadbackGate) await confirmReadback();
       if (listenConsent && patientFullRecording && !voiceUploaded && !sendWithoutVoice) {
         await uploadPatientVoice(patientFullRecording);
         setVoiceUploaded(true);
       }
       await patchIntakeDetails({ about_you: aboutYou, readings });
-      await saveIntakeDraft({
+      const draftPayload = {
         transcript_original: original,
         transcript_edited: transcriptEdited,
         translation_en: translationEn,
         translation_provider: translationProvider,
         allergies_text: saveExplicitAnswer(allergiesStatus, allergiesText, "Yes"),
         medicines_text: saveExplicitAnswer(medicinesStatus, medicinesText, "Taking medicines"),
-      });
-      const submitted = await submitIntake();
+      };
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        savePendingOfflineDraft(draftPayload, true);
+        setErrorMessage("Offline — your draft is saved locally and will send once connection returns.");
+        return;
+      }
+      await saveIntakeDraft(draftPayload);
+      const submitted = await submitIntake(createIdempotencyKey());
       setAccessCode(submitted.access_code ?? accessCode);
       setStep(6);
     } catch (error) {
-      setErrorMessage(text.wizard.errorSend);
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        savePendingOfflineDraft(
+          {
+            transcript_original: transcriptOriginal.trim() ? transcriptOriginal : transcriptEdited,
+            transcript_edited: transcriptEdited,
+          },
+          true
+        );
+        setErrorMessage("Offline — your draft is saved locally and will send once connection returns.");
+      } else {
+        setErrorMessage(text.wizard.errorSend);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -325,7 +418,7 @@ export function SimpleStartWizardPage() {
 
   return (
     <PatientLayout language={selectedLanguage} onLanguageChange={changeLanguage} showLanguageControl={step !== 1}>
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto max-w-3xl text-lg">
         <div className="mb-5 flex items-center justify-between gap-3">
           <span className="text-lg font-bold text-brand-700">SunoCare AI</span>
           {step < 6 && <span className="text-sm font-semibold text-slate-500">{formatPatientText(text.common.step, { step, total: 5 }, selectedLanguage)}</span>}
@@ -337,6 +430,18 @@ export function SimpleStartWizardPage() {
             <span>{text.layout.safety}</span>
           </div>
         </Alert>
+        {evaluateEmergencyWarning({
+          symptoms: pictureSymptoms,
+          severity,
+          text: `${transcriptOriginal} ${transcriptEdited}`,
+        }) && (
+          <Alert variant="danger" className="mb-5" aria-live="polite">
+            <a href="tel:112" className="font-bold underline">
+              {text.layout.emergency}
+            </a>{" "}
+            {text.layout.safety}
+          </Alert>
+        )}
         {errorMessage && <Alert variant="danger" className="mb-5">{errorMessage}</Alert>}
 
         {step === 1 && (
@@ -348,7 +453,7 @@ export function SimpleStartWizardPage() {
                 <LanguageDropdown
                   options={patientLanguageOptions}
                   value={selectedLanguage}
-                  onChange={(value) => setSelectedLanguage(value as PatientLanguage)}
+                  onChange={(value) => changeLanguage(value as PatientLanguage)}
                   label={text.layout.languageAria}
                   searchPlaceholder={text.language.searchPlaceholder}
                   betaLabel={text.language.beta}
@@ -359,7 +464,7 @@ export function SimpleStartWizardPage() {
                 <input type="checkbox" checked={helpingSomeone} onChange={(event) => setHelpingSomeone(event.target.checked)} className="h-5 w-5" />
                 {text.wizard.helpingSomeone}
               </label>
-              <Button size="lg" className="min-h-14 w-full" onClick={() => void beginSession(selectedLanguage)}>
+              <Button type="button" aria-label={text.language.continue} size="lg" className="min-h-14 w-full" onClick={() => void beginSession(selectedLanguage)}>
                 {text.language.continue} <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
             </CardBody>
@@ -391,8 +496,16 @@ export function SimpleStartWizardPage() {
           <Card className="rounded-3xl">
             <CardBody className="space-y-5 p-4 sm:p-7">
               <button type="button" onClick={() => setStep(2)} className="inline-flex min-h-10 items-center text-sky-800"><ArrowLeft className="mr-2 h-4 w-4" /> {text.common.back}</button>
-              <h1 className="text-3xl font-bold text-slate-900">{text.wizard.speakTitle}</h1>
-              <LongVoiceRecorder
+              <h1 className="text-3xl font-bold text-slate-900">{text.wizard.intakeModeTitle}</h1>
+              <p className="text-slate-700">{text.wizard.intakeModeDescription}</p>
+              <div className="grid gap-3 sm:grid-cols-3" role="group" aria-label={text.wizard.intakeModeTitle}>
+                {(["speak", "type", "pictures"] as const).map((mode) => {
+                  const label = mode === "speak" ? text.wizard.modeSpeak : mode === "type" ? text.wizard.modeType : text.wizard.modePictures;
+                  const description = mode === "speak" ? text.wizard.modeSpeakDescription : mode === "type" ? text.wizard.modeTypeDescription : text.wizard.modePicturesDescription;
+                  return <button key={mode} type="button" aria-pressed={intakeMode === mode} onClick={() => setIntakeMode(mode)} className={`min-h-28 rounded-2xl border-2 p-4 text-left text-xl font-bold focus-visible:outline focus-visible:outline-4 focus-visible:outline-sky-700 ${intakeMode === mode ? "border-sky-700 bg-sky-50 text-slate-950" : "border-slate-400 bg-white text-slate-900 hover:bg-slate-100"}`}><span className="block">{label}</span><span className="mt-2 block text-base font-normal">{description}</span></button>;
+                })}
+              </div>
+              {intakeMode === "speak" && <LongVoiceRecorder
                 mode="patient"
                 language={selectedLanguage}
                 retainAudio={listenConsent}
@@ -400,15 +513,39 @@ export function SimpleStartWizardPage() {
                 onFullRecording={setPatientFullRecording}
                 onTypeInstead={() => setTypeInstead(true)}
                 onStatus={(update) => setVoiceStatus(update.status)}
-              />
-              {typeInstead && (
+              />}
+              {intakeMode === "type" && (
+                <div className="space-y-2">
+                  <label htmlFor="type-problem" className="font-semibold">{text.wizard.typeWords}</label>
+                  <textarea id="type-problem" rows={5} value={transcriptEdited} onChange={(event) => { setTranscriptEdited(event.target.value); setTranscriptOriginal(event.target.value); }} className="w-full rounded-2xl border-2 border-slate-500 p-4 text-lg" />
+                </div>
+              )}
+              {intakeMode === "pictures" && (
+                <div className="space-y-5 rounded-2xl border-2 border-slate-300 bg-white p-4 text-slate-950">
+                  <p>{text.wizard.pictureInstructions}</p>
+                  <fieldset className="space-y-3"><legend className="font-bold">{text.wizard.symptomChoices}</legend><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{SYMPTOM_OPTIONS.map((symptom) => {
+                    const label = symptom.labels[selectedLanguage as "en-IN" | "mr-IN" | "hi-IN"] ?? symptom.labels["en-IN"];
+                    const selected = pictureSymptoms.includes(symptom.key);
+                    return <button key={symptom.key} type="button" aria-pressed={selected} onClick={() => setPictureSymptoms(selected ? pictureSymptoms.filter((item) => item !== symptom.key) : [...pictureSymptoms, symptom.key])} className={`min-h-14 rounded-xl border-2 p-3 text-left text-base font-semibold ${selected ? "border-sky-800 bg-sky-100" : "border-slate-400 hover:bg-slate-100"}`}><span aria-hidden="true">{({ fever: "🌡️", cough: "😷", pain: "🤕", vomiting: "🤢", breathless: "🫁", dizzy: "💫", weakness: "🪫", rash: "🔴", diarrhoea: "🚻", headache: "🤕", chest_pain: "❤️‍🩹", fainting: "😵", seizure: "⚡", heavy_bleeding: "🩸", other: "➕" } as Record<string, string>)[symptom.key]} </span>{label}</button>;
+                  })}</div></fieldset>
+                  <fieldset className="space-y-3"><legend className="font-bold">{text.wizard.bodyMap}</legend><div className="flex gap-2">{(["front", "back"] as const).map((view) => <span key={view} className="rounded-full bg-slate-100 px-3 py-2 font-semibold">{view === "front" ? text.wizard.bodyMapFront : text.wizard.bodyMapBack}</span>)}</div><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{BODY_AREAS.map((area) => { const label = text.wizard.bodyAreas[area.key] ?? area.label; const selected = pictureBodyAreas.includes(area.key); return <button key={area.key} type="button" aria-pressed={selected} onClick={() => setPictureBodyAreas(selected ? pictureBodyAreas.filter((item) => item !== area.key) : [...pictureBodyAreas, area.key])} className={`min-h-12 rounded-xl border-2 p-3 text-left font-semibold ${selected ? "border-sky-800 bg-sky-100" : "border-slate-400 hover:bg-slate-100"}`}>{label}</button>; })}</div></fieldset>
+                  <fieldset className="space-y-3"><legend className="font-bold">{text.wizard.painScale}</legend><div className="flex items-center justify-between gap-3"><span>{text.wizard.painNone}</span><span>{text.wizard.painWorst}</span></div><input aria-label={text.wizard.painScale} type="range" min="0" max="10" value={picturePain} onChange={(event) => setPicturePain(Number(event.target.value))} className="w-full accent-sky-800" /><output className="block text-center text-2xl font-bold">{formatPatientNumber(picturePain, selectedLanguage)} / 10</output><div className="flex flex-wrap gap-2">{[text.common.yes, text.common.no].map((label) => <button key={label} type="button" className="min-h-12 rounded-xl border-2 border-slate-400 px-6 font-semibold" aria-label={label}>{label}</button>)}</div></fieldset>
+                </div>
+              )}
+              {typeInstead && intakeMode === "speak" && (
                 <div className="space-y-2">
                   <label htmlFor="type-problem" className="font-semibold">{text.wizard.typeWords}</label>
                   <textarea id="type-problem" rows={5} value={transcriptEdited} onChange={(event) => setTranscriptEdited(event.target.value)} className="w-full rounded-2xl border border-slate-300 p-4" />
                 </div>
               )}
-              {voiceSessionBusy && <p className="text-center text-sm text-slate-600">{text.wizard.waitForRecording}</p>}
-              <Button size="lg" className="min-h-14 w-full" disabled={voiceSessionBusy} onClick={() => void continueFromSpeak()}>
+              {intakeMode === "speak" && voiceSessionBusy && <p className="text-center text-sm text-slate-600">{text.wizard.waitForRecording}</p>}
+              <p className="rounded-xl bg-amber-50 p-3 font-semibold text-slate-900">{text.wizard.signLanguageComingSoon}</p>
+              <Button type="button" variant="secondary" className="min-h-12" onClick={() => {
+                setGuidanceStarted(true);
+                void readAloudWithFallback(text.wizard.intakeModeDescription, selectedLanguage);
+              }}>{text.wizard.spokenGuidance}</Button>
+              {guidanceStarted && <span className="sr-only" role="status">{text.wizard.spokenGuidance}</span>}
+              <Button size="lg" className="min-h-16 w-full text-lg" disabled={intakeMode === "speak" && voiceSessionBusy} onClick={() => void continueFromSpeak()}>
                 {text.wizard.continueDetails} <ArrowRight className="ml-2 h-5 w-5" />
               </Button>
               {accessCode && <p className="text-center text-sm text-slate-500">{text.wizard.autosaved}</p>}
@@ -540,10 +677,22 @@ export function SimpleStartWizardPage() {
               <section className="space-y-3 rounded-2xl bg-slate-50 p-4">
                 <h2 className="text-lg font-bold">{text.wizard.words}</h2>
                 <p className="whitespace-pre-wrap text-slate-800">{transcriptOriginal || text.common.notStated}</p>
+                {highlightedQuote && transcriptOriginal.includes(highlightedQuote) && <p className="rounded-lg bg-amber-100 p-3 text-slate-900"><strong>{text.wizard.factSource}:</strong> <mark>{highlightedQuote}</mark></p>}
                 {transcriptEdited !== transcriptOriginal && <p className="whitespace-pre-wrap border-t border-slate-200 pt-3 text-slate-700"><strong>{text.wizard.editedWords}</strong> {transcriptEdited}</p>}
                 {translationLoading && <p className="text-sm text-slate-600">{text.wizard.translationLoading}</p>}
                 {translationEn && <div className="border-t border-slate-200 pt-3"><Badge variant="info">{text.wizard.translationLabel}</Badge><p className="mt-2 whitespace-pre-wrap">{translationEn}</p><p className="text-xs text-slate-500">{text.wizard.translationNote}</p></div>}
                 {translationError && <p className="text-sm text-slate-600">{text.wizard.translationUnavailable}</p>}
+                {(translationEn || translationError) && (translationWarnings.includes("numbers_may_have_changed") || translationWarnings.includes("negation_may_have_changed")) && <div role="alert" className="space-y-1 rounded-xl border border-amber-400 bg-amber-50 p-3 text-amber-950">{translationWarnings.includes("numbers_may_have_changed") && <p>{text.wizard.numberChangedWarning}</p>}{translationWarnings.includes("negation_may_have_changed") && <p>{text.wizard.negationChangedWarning}</p>}</div>}
+                <div className="space-y-3 border-t border-slate-200 pt-3">
+                  <h2 className="text-lg font-bold">{text.wizard.factSummary}</h2>
+                  {factsLoading && <p role="status">{text.common.loading}</p>}
+                  {factsFailed && <p>{text.wizard.factExtractionUnavailable}</p>}
+                  {extractedFacts !== null && <ul className="space-y-2">{(["symptom", "duration", "negation", "medicines", "allergies"] as const).map((category) => {
+                    const facts = extractedFacts.filter((fact) => fact.category === category);
+                    return <li key={category}><strong>{category === "symptom" ? text.wizard.symptomFactLabel : category === "duration" ? text.wizard.durationFactLabel : category === "negation" ? text.wizard.negationFactLabel : category === "medicines" ? text.wizard.medicinesFactLabel : text.wizard.allergiesFactLabel}:</strong> {facts.length ? facts.map((fact, index) => <button type="button" key={`${fact.quote}-${index}`} onClick={() => setHighlightedQuote(fact.quote)} className="ml-1 underline decoration-dotted">{fact.value} — “{fact.quote}”</button>) : text.common.notStated}</li>;
+                  })}</ul>}
+                  <label className="flex min-h-12 items-center gap-3 text-sm"><input type="checkbox" checked={factsConfirmed} disabled={factsLoading} onChange={(event) => setFactsConfirmed(event.target.checked)} className="h-5 w-5" />{factsConfirmed ? text.wizard.factsConfirmed : text.wizard.confirmFacts}</label>
+                </div>
               </section>
               <section className="grid gap-3 rounded-2xl border border-slate-200 p-4 sm:grid-cols-2">
                 <h2 className="text-lg font-bold sm:col-span-2">{text.wizard.basicDetails}</h2>

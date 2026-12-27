@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import re
@@ -249,11 +250,16 @@ async def normalized_audio_temp_file(
             max_bytes=settings.AUDIO_MAX_BYTES,
             dest_path=in_path,
         )
-        duration, original_format = _probe_audio(
+        duration, original_format = await asyncio.to_thread(
+            _probe_audio,
             in_path,
             max_seconds=limit_seconds,
         )
-        wav_size, mean_db, max_db = _normalize_and_measure_volume(in_path, out_path)
+        wav_size, mean_db, max_db = await asyncio.to_thread(
+            _normalize_and_measure_volume,
+            in_path,
+            out_path,
+        )
 
         # WebM streams from MediaRecorder may omit container duration; derive from 16kHz 16-bit mono PCM.
         if duration <= 0.0:

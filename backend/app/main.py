@@ -1,10 +1,12 @@
 import asyncio
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -19,6 +21,7 @@ from app.api.languages import router as languages_router
 from app.api.patient import router as patient_router
 from app.api.translate import router as translate_router
 from app.api.tts import router as tts_router
+from app.api.ws import router as ws_router
 from app.core.config import Settings, get_settings
 from app.core.security import validate_secret_key_at_startup
 from app.db.session import SessionLocal, get_db
@@ -62,6 +65,10 @@ async def lifespan(_app: FastAPI):
         yield
     finally:
         purge_task.cancel()
+        try:
+            await purge_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -71,18 +78,43 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Request-ID", "Idempotency-Key"],
+    expose_headers=["X-Request-ID"],
 )
+
+
+@app.middleware("http")
+async def request_id_and_security_headers(request: Request, call_next):
+    """Attach X-Request-ID and baseline security headers to every HTTP response."""
+    incoming_id = request.headers.get("X-Request-ID", "").strip()
+    req_id = incoming_id[:64] if incoming_id else str(uuid.uuid4())
+    request.state.request_id = req_id
+
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = req_id
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(self), geolocation=()"
+    )
+    if settings.ENVIRONMENT.strip().lower() == "production":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
-    _request: Request,
+    request: Request,
     exc: RequestValidationError,
 ) -> JSONResponse:
     """Format validation errors into a consistent, friendly JSON shape."""
@@ -95,23 +127,54 @@ async def validation_exception_handler(
             msg = msg.removeprefix("Value error, ")
         formatted_errors.append({"field": field, "message": msg})
 
+    req_id = getattr(request.state, "request_id", str(uuid.uuid4()))
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={
             "detail": "Please check the highlighted fields.",
+            "code": "validation_error",
+            "request_id": req_id,
             "errors": formatted_errors,
         },
+        headers={"X-Request-ID": req_id},
     )
 
 
 @app.exception_handler(HTTPException)
-async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     """Ensure HTTPException responses also support the consistent error shape."""
+    req_id = getattr(request.state, "request_id", str(uuid.uuid4()))
     if isinstance(exc.detail, dict) and "detail" in exc.detail:
-        content = exc.detail
+        content = {
+            "code": exc.detail.get("code", f"http_{exc.status_code}"),
+            "errors": exc.detail.get("errors", []),
+            **exc.detail,
+            "request_id": req_id,
+        }
     else:
-        content = {"detail": str(exc.detail), "errors": []}
-    return JSONResponse(status_code=exc.status_code, content=content)
+        content = {
+            "detail": str(exc.detail),
+            "code": f"http_{exc.status_code}",
+            "request_id": req_id,
+            "errors": [],
+        }
+    return JSONResponse(status_code=exc.status_code, content=content, headers={"X-Request-ID": req_id})
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSONResponse:
+    """Return consistent JSON without leaking stack traces on unexpected errors."""
+    req_id = getattr(request.state, "request_id", str(uuid.uuid4()))
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "detail": "An unexpected server error occurred.",
+            "code": "internal_error",
+            "request_id": req_id,
+            "errors": [],
+        },
+        headers={"X-Request-ID": req_id},
+    )
 
 
 app.include_router(auth_router, prefix="/api")
@@ -124,6 +187,7 @@ app.include_router(patient_router, prefix="/api")
 app.include_router(doctor_router, prefix="/api")
 app.include_router(translate_router, prefix="/api")
 app.include_router(tts_router, prefix="/api")
+app.include_router(ws_router, prefix="/api")
 
 
 @app.get("/api/health")
@@ -163,8 +227,13 @@ def serve_frontend(frontend_path: str) -> FileResponse:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.") from None
 
     if requested.is_file():
-        return FileResponse(requested)
+        cache_header = (
+            "public, max-age=31536000, immutable"
+            if frontend_path.startswith("assets/")
+            else "no-cache"
+        )
+        return FileResponse(requested, headers={"Cache-Control": cache_header})
     index = root / "index.html"
     if not index.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Frontend is not built.")
-    return FileResponse(index)
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})

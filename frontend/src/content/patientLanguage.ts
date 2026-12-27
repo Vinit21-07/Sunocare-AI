@@ -87,7 +87,10 @@ export function savePatientLanguage(language: string): PatientLanguage {
       // Session language still applies if browser storage is unavailable.
     }
   }
-  if (typeof document !== "undefined") document.documentElement.lang = normalized;
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = normalized;
+    document.documentElement.dir = getPatientLanguageDirection(normalized);
+  }
   return normalized;
 }
 

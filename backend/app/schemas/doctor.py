@@ -36,6 +36,13 @@ class DoctorQueueItem(BaseModel):
     submitted_at: datetime | None
 
 
+class DoctorQueuePage(BaseModel):
+    """One cursor-paginated slice of the doctor queue."""
+
+    items: list[DoctorQueueItem]
+    next_cursor: str | None = None
+
+
 class DoctorActivityPoint(BaseModel):
     """Daily submission count for the 14-day activity chart."""
 
@@ -76,6 +83,9 @@ class DoctorConsultationDetail(BaseModel):
     consent_at: datetime | None
     submitted_at: datetime | None
     claimed_at: datetime | None
+    extracted_facts: list[dict[str, str]] | None = None
+    patient_facts_confirmed_at: datetime | None = None
+    doctor_facts_approved_at: datetime | None = None
     intake_details: dict | None = None
     callback_consent: bool = False
     callback_phone: str | None = None

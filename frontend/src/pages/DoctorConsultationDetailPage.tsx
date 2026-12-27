@@ -39,6 +39,7 @@ import { useAuth } from "../features/auth/AuthContext";
 import {
   ApiError,
   type ConsultationStatus,
+  approvePatientFacts,
   claimConsultation,
   fetchAiStatus,
   fetchDoctorConsultationDetail,
@@ -108,6 +109,7 @@ export function DoctorConsultationDetailPage() {
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [recording, setRecording] = useState(false);
   const [confirmedInstructions, setConfirmedInstructions] = useState(false);
+  const [confirmedReplyDraft, setConfirmedReplyDraft] = useState<string | null>(null);
   const [previewedText, setPreviewedText] = useState<string | null>(null);
   const [recordedVoiceUrl, setRecordedVoiceUrl] = useState<string | null>(null);
   const [photoPreviews, setPhotoPreviews] = useState<Record<string, string>>({});
@@ -128,6 +130,7 @@ export function DoctorConsultationDetailPage() {
     queryKey: ["doctor", "consultation", id],
     queryFn: () => fetchDoctorConsultationDetail(id!),
     enabled: Boolean(id),
+    retry: 2,
   });
 
   const aiStatusQuery = useQuery({
@@ -173,16 +176,25 @@ export function DoctorConsultationDetailPage() {
     await refetch();
   };
 
+  const approveFactsMutation = useMutation({
+    mutationFn: () => approvePatientFacts(id!),
+    onSuccess: async () => {
+      toast({ title: "Patient facts approved", variant: "success" });
+      await invalidateAll();
+    },
+    onError: (err) => toast({ title: "Could not approve facts", description: err instanceof ApiError ? err.message : "Please try again.", variant: "danger" }),
+  });
+
   const claimMutation = useMutation({
     mutationFn: () => claimConsultation(id!),
     onSuccess: async () => {
-      toast({ title: "Consultation claimed", variant: "success" });
+      toast({ title: t.detail.claim, variant: "success" });
       await invalidateAll();
     },
     onError: (err) => {
       toast({
-        title: "Could not claim",
-        description: err instanceof ApiError ? err.message : "Already claimed or unavailable.",
+        title: t.detail.claimErrorTitle,
+        description: err instanceof ApiError ? err.message : t.detail.loadError,
         variant: "danger",
       });
     },
@@ -199,13 +211,13 @@ export function DoctorConsultationDetailPage() {
       });
     },
     onSuccess: async () => {
-      toast({ title: "Reply sent to patient", variant: "success" });
+      toast({ title: t.detail.send, variant: "success" });
       await invalidateAll();
     },
     onError: (err) => {
       toast({
-        title: "Could not send reply",
-        description: err instanceof ApiError ? err.message : "Please try again.",
+        title: t.detail.replyErrorTitle,
+        description: err instanceof ApiError ? err.message : t.detail.loadError,
         variant: "danger",
       });
     },
@@ -229,6 +241,7 @@ export function DoctorConsultationDetailPage() {
         setPhotoPreviews((current) => ({ ...current, [uploaded.id]: URL.createObjectURL(file) }));
       }
       setConfirmedInstructions(false);
+      setConfirmedReplyDraft(null);
       setPreviewTranslation(null);
       setPreviewedText(null);
     } catch (err) {
@@ -288,6 +301,7 @@ export function DoctorConsultationDetailPage() {
       setPreviewError(null);
       setPreviewTranslation(res.translated_text);
       setPreviewedText(replyText.trim());
+      setConfirmedReplyDraft(null);
     },
     onError: (err) => {
       setPreviewTranslation(null);
@@ -309,9 +323,10 @@ export function DoctorConsultationDetailPage() {
   const fullName = user?.full_name ?? "Doctor";
   const t = getDoctorUi(doctorUiLanguage);
   const patientLang = data?.patient_language ?? "en-IN";
-  const needsTranslation = patientLang !== doctorLanguage;
   const translationConfigured = Boolean(aiStatusQuery.data?.translation_configured);
+  const needsTranslation = patientLang !== doctorLanguage && translationConfigured;
   const isClaimedByMe = data?.doctor_id === user?.id;
+  const replyNeedsReview = needsTranslation || replyFiles.some((file) => file.kind === "rx_image");
   const patientVoiceFile = data?.files?.find((file) => file.kind === "patient_voice");
   const caseFiles = data?.files?.filter((file) => !["patient_voice", "rx_voice", "rx_image"].includes(file.kind)) ?? [];
   const symptoms = data?.symptoms ?? [];
@@ -360,8 +375,14 @@ export function DoctorConsultationDetailPage() {
       `Medicines: ${medsAllergies?.medicines_status ?? data.medicines_text ?? "Not stated"}`,
       `Allergies: ${medsAllergies?.allergies_status ?? data.allergies_text ?? "Not stated"}`,
     ].join("\n");
-    await navigator.clipboard?.writeText(text);
-    setCopiedCase(true);
+    try {
+      if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(text);
+      setCopiedCase(true);
+    } catch {
+      toast({ title: t.detail.copyError, variant: "danger" });
+      return;
+    }
     window.setTimeout(() => setCopiedCase(false), 2000);
   };
 
@@ -408,7 +429,7 @@ export function DoctorConsultationDetailPage() {
         </div>
 
         {isLoading && (
-          <div className="grid gap-6 lg:grid-cols-2" aria-label="Loading consultation">
+          <div className="grid gap-6 lg:grid-cols-2" aria-label={t.detail.loadErrorTitle} role="status">
             <Skeleton variant="rectangular" className="h-72 rounded-2xl" />
             <Skeleton variant="rectangular" className="h-72 rounded-2xl" />
           </div>
@@ -416,12 +437,13 @@ export function DoctorConsultationDetailPage() {
 
         {isError && (
           <ErrorState
-            title="Could not load consultation"
+            title={t.detail.loadErrorTitle}
             message={
               error instanceof ApiError
                 ? error.message
-                : "This consultation could not be loaded or belongs to another doctor."
+                : t.detail.loadError
             }
+            retryLabel={t.dashboard.retry}
             onRetry={() => void refetch()}
           />
         )}
@@ -493,6 +515,17 @@ export function DoctorConsultationDetailPage() {
                         {data.transcript_original?.trim() || "Not stated"}
                       </div>
                     </div>
+
+                    {data.extracted_facts && <section className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3" aria-label="Patient-cited facts">
+                      <h3 className="font-semibold">Patient-cited facts</h3>
+                      <ul className="mt-2 space-y-2">{(["symptom", "duration", "negation", "medicines", "allergies"] as const).map((category) => {
+                        const facts = data.extracted_facts?.filter((fact) => fact.category === category) ?? [];
+                        return <li key={category}><strong className="capitalize">{category}:</strong> {facts.length ? facts.map((fact, index) => <p key={`${fact.quote}-${index}`} className="ml-3">{fact.value} — <q>{fact.quote}</q></p>) : "Not stated"}</li>;
+                      })}</ul>
+                      <p className="mt-2 text-small">Patient confirmed: {data.patient_facts_confirmed_at ? new Date(data.patient_facts_confirmed_at).toLocaleString(doctorUiLanguage) : "Not confirmed"}</p>
+                      <p className="text-small">Doctor approved: {data.doctor_facts_approved_at ? new Date(data.doctor_facts_approved_at).toLocaleString(doctorUiLanguage) : "Not approved"}</p>
+                      {data.patient_facts_confirmed_at && isClaimedByMe && !data.doctor_facts_approved_at && <Button size="sm" className="mt-2" onClick={() => approveFactsMutation.mutate()} loading={approveFactsMutation.isPending}>Approve cited facts</Button>}
+                    </section>}
 
                     {data.transcript_edited && (
                       <div>
@@ -851,6 +884,7 @@ export function DoctorConsultationDetailPage() {
                       value={replyText}
                       onChange={(event) => {
                         setReplyText(event.target.value);
+                        setConfirmedReplyDraft(null);
                         setPreviewTranslation(null);
                         setPreviewedText(null);
                         setPreviewError(null);
@@ -867,7 +901,7 @@ export function DoctorConsultationDetailPage() {
                       consultationId={id}
                       mode="doctor"
                       value={replyText}
-                      onChange={(value) => { setReplyText(value); setPreviewTranslation(null); setPreviewedText(null); setConfirmedInstructions(false); }}
+                      onChange={(value) => { setReplyText(value); setConfirmedReplyDraft(null); setPreviewTranslation(null); setPreviewedText(null); setConfirmedInstructions(false); }}
                       disabled={!isClaimedByMe}
                     />
                   </div>
@@ -879,7 +913,7 @@ export function DoctorConsultationDetailPage() {
                         <>
                           <textarea
                             value={previewTranslation}
-                            onChange={(event) => { setPreviewTranslation(event.target.value); setConfirmedInstructions(false); }}
+                            onChange={(event) => { setPreviewTranslation(event.target.value); setConfirmedReplyDraft(null); setConfirmedInstructions(false); }}
                             rows={3}
                             aria-label="AI-generated translation for patient, editable"
                             className="w-full rounded-lg border border-ink-300 bg-white p-3 text-body text-ink-900"
@@ -947,13 +981,13 @@ export function DoctorConsultationDetailPage() {
                       className="min-h-14 w-full"
                       onClick={() => replyMutation.mutate()}
                       loading={replyMutation.isPending}
-                      disabled={!attested || !confirmedInstructions || !isClaimedByMe || !replyText.trim() || previewMutation.isPending || uploadingFiles || recording || (replyFiles.some((file) => file.kind === "rx_image") && (previewedText !== replyText.trim() || (needsTranslation && !previewTranslation)))}
+                      disabled={!attested || (replyNeedsReview && !confirmedInstructions && confirmedReplyDraft !== replyText.trim() && !(previewError && previewedText === replyText.trim())) || !isClaimedByMe || !replyText.trim() || previewMutation.isPending || uploadingFiles || recording || (replyFiles.some((file) => file.kind === "rx_image") && !previewedText)}
                     >
                       <Send className="h-4 w-4" aria-hidden="true" /> {t.detail.send}
                     </Button>
                   </div>
 
-                  {previewError && <Alert variant="warning">{previewError} The original reply will still be sent to the patient.</Alert>}
+                  {previewError && <Alert variant="warning">{previewError} The original reply will still be sent to the patient. <button type="button" className="ml-2 font-semibold underline" onClick={() => { setConfirmedReplyDraft(replyText.trim()); setConfirmedInstructions(false); }}>Confirm original reply without translation</button></Alert>}
                 </CardBody>
               </Card>
             </div>

@@ -18,6 +18,7 @@ import { ListenButton } from "../ListenButton";
 import * as api from "../../../lib/api";
 import { SimpleStartWizardPage } from "../../../pages/SimpleStartWizardPage";
 
+
 // Minimal speechSynthesis mock — always finds no voices for non-en locales
 const synthMock = {
   speak: vi.fn(),
@@ -85,6 +86,15 @@ describe("ListenButton", () => {
     expect(screen.getByRole("button", { name: /listen/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /slow/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /normal/i })).toBeInTheDocument();
+  });
+
+  it("falls back to a matching browser voice when Sarvam TTS does not support the selected language", async () => {
+    const voice = { lang: "ur-IN", name: "Urdu device voice" } as SpeechSynthesisVoice;
+    (synthMock.getVoices as ReturnType<typeof vi.fn>).mockReturnValue([voice]);
+    renderButton({ language: "ur-IN", ttsConfigured: true });
+    fireEvent.click(screen.getByRole("button", { name: /listen/i }));
+    await waitFor(() => expect(synthMock.speak).toHaveBeenCalledTimes(1));
+    expect(synthMock.speak.mock.calls[0][0]).toMatchObject({ lang: "ur-IN", voice });
   });
 
   it("when ttsConfigured=false and no matching voice, shows audio-not-available error", async () => {
@@ -229,12 +239,13 @@ describe("StartWizardPage read-back gate", () => {
 
   async function advanceToReviewStep() {
     renderWizardProviders(<SimpleStartWizardPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "English" }));
+    fireEvent.click(screen.getByRole("button", { name: /choose your language/i }));
+    fireEvent.click(screen.getByRole("option", { name: /English.*English/ }));
     fireEvent.click(await screen.findByRole("button", { name: /continue/i }));
     fireEvent.click(await screen.findByLabelText(/i understand and agree to share this information/i));
     fireEvent.click(await screen.findByRole("button", { name: /continue/i }));
-    await screen.findByRole("heading", { name: /tell us in your own words/i });
-    fireEvent.click(screen.getByRole("button", { name: /type instead/i }));
+    await screen.findByRole("heading", { name: /how would you like to tell us/i });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Type\s/ })[0]);
     fireEvent.change(screen.getByLabelText(/type your words instead/i), { target: { value: "I have a headache" } });
     fireEvent.click(screen.getByRole("button", { name: /continue to basic details/i }));
     await screen.findByRole("heading", { name: /a few basic details/i });
@@ -269,7 +280,7 @@ describe("StartWizardPage read-back gate", () => {
     fireEvent.click(wrongBtn);
     // Should return to the patient's words step.
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /tell us in your own words/i })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /how would you like to tell us/i })).toBeInTheDocument();
     });
   });
 });

@@ -66,7 +66,9 @@ describe("PatientDashboardPage", () => {
 
   it("AppShell mobile menu opens and closes and marks current page with aria-current", () => {
     render(
-      <MemoryRouter initialEntries={["/patient"]}>
+      <QueryClientProvider client={new QueryClient()}>
+    <MemoryRouter initialEntries={["/patient"]}>
+        <AuthProvider>
         <AppShell
           pageTitle="Patient Home"
           navItems={[{ label: "Dashboard", to: "/patient", icon: LayoutDashboard }]}
@@ -76,18 +78,20 @@ describe("PatientDashboardPage", () => {
         >
           <div>Content</div>
         </AppShell>
+          </AuthProvider>
       </MemoryRouter>
+      </QueryClientProvider>
     );
 
     const activeLinks = screen.getAllByRole("link", { name: "Dashboard" });
     expect(activeLinks[0]).toHaveAttribute("aria-current", "page");
 
-    const openBtn = screen.getByRole("button", { name: "Open navigation menu" });
+    const openBtn = screen.getByRole("button", { name: "Workspace navigation" });
     fireEvent.click(openBtn);
-    expect(screen.getByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Workspace navigation" })).toBeInTheDocument();
 
     const closeBtn = screen.getByRole("button", { name: "Close navigation menu" });
     fireEvent.click(closeBtn);
-    expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Workspace navigation" })).not.toBeInTheDocument();
   });
 });

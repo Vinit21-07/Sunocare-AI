@@ -112,6 +112,9 @@ class IntakeConsultationResponse(BaseModel):
     replied_at: datetime | None
     claimed_at: datetime | None
     readback_confirmed_at: datetime | None = None
+    translation_warnings: list[str] = []
+    extracted_facts: list[dict[str, str]] | None = None
+    patient_facts_confirmed_at: datetime | None = None
     voice_listen_consent: bool = False
     created_at: datetime
     updated_at: datetime

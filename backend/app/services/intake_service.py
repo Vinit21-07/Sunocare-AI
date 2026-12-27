@@ -1,7 +1,8 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.languages import is_selectable
@@ -29,8 +30,15 @@ def upsert_intake_draft(
     payload: IntakeDraftRequest,
 ) -> Consultation:
     """Create or update the guest patient's single open draft consultation."""
-    draft = _get_open_draft(db, patient.id)
-    now = datetime.now(timezone.utc)
+    # Lock the owning patient row too: this serializes the no-draft-yet case,
+    # where SELECT FOR UPDATE on the absent draft cannot protect concurrent inserts.
+    db.scalar(select(User.id).where(User.id == patient.id).with_for_update())
+    draft = db.scalar(
+        select(Consultation)
+        .where(Consultation.patient_id == patient.id, Consultation.status == ConsultationStatus.DRAFT)
+        .with_for_update()
+    )
+    now = datetime.now(UTC)
 
     if draft is None:
         draft = Consultation(
@@ -39,6 +47,14 @@ def upsert_intake_draft(
             access_code=patient.access_code,
         )
         db.add(draft)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The consultation draft changed. Please retry.",
+            ) from None
 
     if payload.patient_language is not None:
         lang = payload.patient_language.strip()
@@ -56,8 +72,13 @@ def upsert_intake_draft(
     if payload.consent_accepted is True and draft.consent_at is None:
         draft.consent_at = now
 
-    if payload.transcript_original is not None:
+    if payload.transcript_original is not None and payload.transcript_original != draft.transcript_original:
         draft.transcript_original = payload.transcript_original
+        draft.translation_en = None
+        draft.translation_provider = None
+        draft.extracted_facts = None
+        draft.patient_facts_confirmed_at = None
+        draft.doctor_facts_approved_at = None
     if payload.transcript_edited is not None:
         draft.transcript_edited = payload.transcript_edited
     if payload.translation_en is not None:
@@ -79,14 +100,29 @@ def upsert_intake_draft(
     if payload.voice_listen_consent is not None:
         draft.voice_listen_consent = bool(payload.voice_listen_consent)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = _get_open_draft(db, patient.id)
+        if existing is None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The consultation draft changed. Please retry.") from None
+        return existing
     db.refresh(draft)
     return draft
 
 
 def submit_intake_draft(db: Session, patient: User) -> Consultation:
     """Validate and submit the patient's open draft consultation."""
-    draft = _get_open_draft(db, patient.id)
+    db.scalar(select(User.id).where(User.id == patient.id).with_for_update())
+    draft = db.scalar(
+        select(Consultation)
+        .where(
+            Consultation.patient_id == patient.id,
+            Consultation.status == ConsultationStatus.DRAFT,
+        )
+        .with_for_update()
+    )
     if draft is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -124,11 +160,18 @@ def submit_intake_draft(db: Session, patient: User) -> Consultation:
         )
 
     draft.status = ConsultationStatus.SUBMITTED
-    draft.submitted_at = datetime.now(timezone.utc)
+    draft.submitted_at = datetime.now(UTC)
     if not draft.access_code:
         draft.access_code = patient.access_code
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The consultation could not be submitted because the draft changed. Please retry.",
+        ) from None
     db.refresh(draft)
     return draft
 
@@ -151,6 +194,7 @@ def get_latest_intake_status(db: Session, patient: User) -> Consultation | None:
 
 def get_or_create_open_draft(db: Session, patient: User) -> Consultation:
     """Return the patient's open draft consultation, creating one if none exists."""
+    db.scalar(select(User.id).where(User.id == patient.id).with_for_update())
     draft = _get_open_draft(db, patient.id)
     if draft is None:
         draft = Consultation(
@@ -159,8 +203,17 @@ def get_or_create_open_draft(db: Session, patient: User) -> Consultation:
             access_code=patient.access_code,
         )
         db.add(draft)
-        db.commit()
-        db.refresh(draft)
+        try:
+            db.commit()
+            db.refresh(draft)
+        except IntegrityError:
+            db.rollback()
+            draft = _get_open_draft(db, patient.id)
+            if draft is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="The consultation draft changed. Please retry.",
+                ) from None
     return draft
 
 
@@ -238,7 +291,7 @@ def answer_doctor_question(db: Session, patient: User, question_id, answer_text:
         )
 
     question.answer_text = answer_text.strip()
-    question.answered_at = datetime.now(timezone.utc)
+    question.answered_at = datetime.now(UTC)
     db.commit()
     db.refresh(question)
     return question

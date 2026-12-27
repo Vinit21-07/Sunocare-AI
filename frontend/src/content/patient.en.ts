@@ -41,6 +41,25 @@ export interface PatientStrings {
     recordingConsent: string;
     recordingConsentNote: string;
     speakTitle: string;
+    intakeModeTitle: string;
+    intakeModeDescription: string;
+    modeSpeak: string;
+    modeSpeakDescription: string;
+    modeType: string;
+    modeTypeDescription: string;
+    modePictures: string;
+    modePicturesDescription: string;
+    pictureInstructions: string;
+    symptomChoices: string;
+    bodyMap: string;
+    bodyMapFront: string;
+    bodyMapBack: string;
+    bodyAreas: Record<string, string>;
+    painScale: string;
+    painNone: string;
+    painWorst: string;
+    spokenGuidance: string;
+    signLanguageComingSoon: string;
     typeInstead: string;
     typeWords: string;
     waitForRecording: string;
@@ -84,6 +103,18 @@ export interface PatientStrings {
     translationLabel: string;
     translationNote: string;
     translationUnavailable: string;
+    factSummary: string;
+    symptomFactLabel: string;
+    durationFactLabel: string;
+    negationFactLabel: string;
+    medicinesFactLabel: string;
+    allergiesFactLabel: string;
+    factSource: string;
+    confirmFacts: string;
+    factsConfirmed: string;
+    factExtractionUnavailable: string;
+    numberChangedWarning: string;
+    negationChangedWarning: string;
     translationLoadingPatient: string;
     basicDetails: string;
     name: string;
@@ -122,6 +153,7 @@ export interface PatientStrings {
     title: string;
     emergencyExplanation: string;
     yourReply: string;
+    aiTranslation: string;
     newReply: string;
     listenReply: string;
     originalReply: string;
@@ -157,8 +189,40 @@ export interface PatientStrings {
     switchRole: string;
     translationUnavailable: string;
     translationLoading: string;
+    statusErrorTitle: string;
     statusError: string;
+    replyErrorTitle: string;
+    replyError: string;
+    retry: string;
     copyError: string;
+  };
+  nav: {
+    dashboard: string;
+    voiceCheck: string;
+    translationCheck: string;
+    profile: string;
+  };
+  profile: {
+    title: string;
+    description: string;
+    patientName: string;
+    loadErrorTitle: string;
+    loadError: string;
+    saveErrorTitle: string;
+    saveError: string;
+    savedDescription: string;
+    details: string;
+    fullName: string;
+    email: string;
+    emailHint: string;
+    dateOfBirth: string;
+    dateHint: string;
+    preferredLanguage: string;
+    languageDescription: string;
+    languageAvailable: string;
+    unsavedChanges: string;
+    saved: string;
+    save: string;
   };
   track: {
     title: string;
@@ -168,6 +232,7 @@ export interface PatientStrings {
     checkStatus: string;
     codeNotFound: string;
     statusError: string;
+    originalAttachmentNotice: string;
     sent: string;
     seen: string;
     replyReady: string;
@@ -256,6 +321,34 @@ export interface PatientStrings {
 }
 
 export const patientEn: PatientStrings = {
+  nav: {
+    dashboard: "Dashboard",
+    voiceCheck: "Voice check",
+    translationCheck: "Translation check",
+    profile: "Profile",
+  },
+  profile: {
+    title: "Your profile",
+    description: "Manage your name, optional date of birth, and preferred consultation language.",
+    patientName: "Patient",
+    loadErrorTitle: "Could not load profile",
+    loadError: "We could not load your profile or language list. Check your connection and try again.",
+    saveErrorTitle: "Could not save profile",
+    saveError: "We could not save your changes. Check your connection and try again.",
+    savedDescription: "Your preferred language and details have been updated.",
+    details: "Personal details",
+    fullName: "Full name",
+    email: "Email address",
+    emailHint: "Email cannot be changed here.",
+    dateOfBirth: "Date of birth",
+    dateHint: "Optional. Helps your doctor. You can leave this blank.",
+    preferredLanguage: "Preferred language",
+    languageDescription: "This selects the language used for your consultation and replies. Some translations are beta.",
+    languageAvailable: "Available for selection",
+    unsavedChanges: "You have unsaved changes.",
+    saved: "All changes saved.",
+    save: "Save profile",
+  },
   language: {
     label: "Language",
     chooseTitle: "Choose your language",
@@ -298,6 +391,25 @@ export const patientEn: PatientStrings = {
     recordingConsent: "Let the doctor listen to my recording (deleted after 72 hours).",
     recordingConsentNote: "Optional. Off unless you choose it.",
     speakTitle: "Tell us in your own words",
+    intakeModeTitle: "How would you like to tell us?",
+    intakeModeDescription: "Choose the way that works best for you. You can change this choice at any time.",
+    modeSpeak: "Speak",
+    modeSpeakDescription: "Tell us about the problem using your voice.",
+    modeType: "Type",
+    modeTypeDescription: "Write what you are experiencing.",
+    modePictures: "Pictures",
+    modePicturesDescription: "Choose pictures and simple options instead of speaking or typing.",
+    pictureInstructions: "These choices describe what you are experiencing; they are not a diagnosis.",
+    symptomChoices: "Choose any symptoms you have",
+    bodyMap: "Where does it hurt or feel different?",
+    bodyMapFront: "Front of body",
+    bodyMapBack: "Back of body",
+    bodyAreas: { head: "Head & Neck", chest: "Chest", stomach: "Stomach / Abdomen", left_arm: "Left Arm", right_arm: "Right Arm", legs: "Legs & Knees", upper_back: "Upper Back & Shoulders", lower_back: "Lower Back" },
+    painScale: "How much pain are you feeling?",
+    painNone: "No pain",
+    painWorst: "Worst pain",
+    spokenGuidance: "Hear spoken guidance",
+    signLanguageComingSoon: "Sign language: coming soon",
     typeInstead: "Type your words instead",
     typeWords: "Type your words instead",
     waitForRecording: "Finish the recording and wait for processing before continuing.",
@@ -348,6 +460,18 @@ export const patientEn: PatientStrings = {
     translationLabel: "AI-generated translation",
     translationNote: "May contain errors; your original words are kept above.",
     translationUnavailable: "English translation is not available. Your original words will still be sent.",
+    factSummary: "Facts stated in your words",
+    symptomFactLabel: "Symptoms",
+    durationFactLabel: "Duration",
+    negationFactLabel: "No / not",
+    medicinesFactLabel: "Medicines",
+    allergiesFactLabel: "Allergies",
+    factSource: "From your original words",
+    confirmFacts: "I confirm these facts and my original words",
+    factsConfirmed: "You confirmed these facts.",
+    factExtractionUnavailable: "Fact summary is unavailable. You can still review and send your original words.",
+    numberChangedWarning: "Check this translation: a number may have changed.",
+    negationChangedWarning: "Check this translation: a word such as no/not may have changed.",
     translationLoadingPatient: "Preparing a translation…",
     basicDetails: "Basic details",
     name: "Name",
@@ -386,6 +510,7 @@ export const patientEn: PatientStrings = {
     title: "Patient home",
     emergencyExplanation: "SunoCare AI helps you communicate and does not diagnose or prescribe.",
     yourReply: "Your doctor’s reply",
+    aiTranslation: "AI translation",
     newReply: "New reply",
     listenReply: "Listen to doctor’s reply",
     originalReply: "Doctor’s original",
@@ -421,7 +546,11 @@ export const patientEn: PatientStrings = {
     switchRole: "Switch role",
     translationUnavailable: "Translation is not available. The doctor’s original message is shown below.",
     translationLoading: "Preparing a translation…",
-    statusError: "Your consultation status could not be loaded.",
+    statusErrorTitle: "Could not load your consultation",
+    statusError: "The server may be waking up or your connection may be interrupted. Try again.",
+    replyErrorTitle: "Could not load the doctor's reply",
+    replyError: "The reply could not be loaded. Check your connection and try again.",
+    retry: "Try again",
     copyError: "The access code could not be copied. Please write it down.",
   },
   track: {
@@ -431,7 +560,8 @@ export const patientEn: PatientStrings = {
     codePlaceholder: "XXXX-XXXX",
     checkStatus: "Check status",
     codeNotFound: "Code not found or expired",
-    statusError: "Your reply status could not be loaded.",
+    statusError: "Your reply status could not be loaded. The server may be waking up; try again.",
+    originalAttachmentNotice: "Original prescription attachment. It is not read or translated.",
     sent: "Sent",
     seen: "Seen by a doctor",
     replyReady: "Reply ready",

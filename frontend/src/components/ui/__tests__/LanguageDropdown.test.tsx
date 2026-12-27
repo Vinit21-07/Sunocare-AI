@@ -12,10 +12,10 @@ const options = [
 afterEach(() => cleanup());
 
 describe("LanguageDropdown", () => {
-  it("opens one searchable panel and keeps RTL language rows left-to-right", () => {
+  it("opens one searchable panel and keeps RTL language rows left-to-right", async () => {
     render(<LanguageDropdown options={options} value="en-IN" onChange={vi.fn()} label="Choose language" searchPlaceholder="Search language" betaLabel="Beta" />);
     fireEvent.click(screen.getByRole("button", { name: "Choose language" }));
-    const listbox = screen.getByRole("listbox", { name: "Choose language" });
+    const listbox = await screen.findByRole("listbox", { name: "Choose language" });
     const urdu = within(listbox).getByRole("option", { name: /اردو.*Urdu.*Beta/ });
     expect(urdu).toHaveAttribute("dir", "ltr");
     expect(within(urdu).getByText("اردو").tagName.toLowerCase()).toBe("bdi");
@@ -31,7 +31,7 @@ describe("LanguageDropdown", () => {
     const triggers = screen.getAllByRole("button", { name: "Choose language" });
     const trigger = triggers[triggers.length - 1];
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    expect(screen.getByRole("listbox", { name: "Choose language" })).toBeInTheDocument();
+    expect(await screen.findByRole("listbox", { name: "Choose language" })).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Search language" }), { key: "ArrowDown" });
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Search language" }), { key: "Enter" });

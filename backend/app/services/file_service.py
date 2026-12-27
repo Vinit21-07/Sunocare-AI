@@ -1,3 +1,4 @@
+import asyncio
 import io
 import uuid
 from typing import Literal
@@ -143,9 +144,9 @@ async def upload_consultation_file(
         )
 
     if detected == "application/pdf":
-        clean_bytes, clean_mime, ext = _validate_pdf(raw)
+        clean_bytes, clean_mime, ext = await asyncio.to_thread(_validate_pdf, raw)
     else:
-        clean_bytes, clean_mime, ext = _sanitize_image(raw)
+        clean_bytes, clean_mime, ext = await asyncio.to_thread(_sanitize_image, raw)
 
     if len(clean_bytes) > MAX_FILE_BYTES:
         raise HTTPException(

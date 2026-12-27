@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,6 +12,7 @@ class DoctorQuestion(Base):
     """Follow-up question from a doctor to a guest patient on a consultation."""
 
     __tablename__ = "doctor_questions"
+    __table_args__ = (Index("ix_doctor_questions_consultation_asked", "consultation_id", "asked_at", "id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

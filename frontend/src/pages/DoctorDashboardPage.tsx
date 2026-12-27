@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   BarChart3,
   CheckCircle2,
@@ -86,19 +86,70 @@ function formatShortDate(dateStr: string): string {
 export function DoctorDashboardPage() {
   const { user, logout, logoutAll } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const recordsMode = searchParams.get("records") === "1";
+  const [recordsSearch, setRecordsSearch] = useState("");
+  const [recordsScope, setRecordsScope] = useState<"mine" | "replied">("mine");
   const [activeScope, setActiveScope] = useState<"open" | "mine" | "replied">("open");
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["doctor", "dashboard"],
     queryFn: fetchDoctorDashboard,
+    retry: 2,
     refetchInterval: 20_000,
   });
 
+  const queueScope = recordsMode ? recordsScope : activeScope;
+  const [queuePages, setQueuePages] = useState<Awaited<ReturnType<typeof fetchDoctorQueue>>[]>([]);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+  const [loadedPageCursor, setLoadedPageCursor] = useState<string | null>(null);
   const queueQuery = useQuery({
-    queryKey: ["doctor", "queue", activeScope],
-    queryFn: () => fetchDoctorQueue(activeScope),
+    queryKey: ["doctor", "queue", queueScope],
+    queryFn: () => fetchDoctorQueue(queueScope),
+    retry: 2,
     refetchInterval: 20_000,
   });
+
+  const queueItems = [
+    ...(queueQuery.data?.items ?? []),
+    ...queuePages.flatMap((page) => page.items),
+  ];
+  const hasQueueError = queueQuery.isError;
+  const lastSeenQueueUpdate = useRef(0);
+  useEffect(() => {
+    if (queueQuery.dataUpdatedAt === 0 || queueQuery.dataUpdatedAt === lastSeenQueueUpdate.current) return;
+    lastSeenQueueUpdate.current = queueQuery.dataUpdatedAt;
+    setQueuePages([]);
+    setLoadMoreError(false);
+    setLoadedPageCursor(null);
+  }, [queueQuery.dataUpdatedAt]);
+  useEffect(() => {
+    setQueuePages([]);
+    setLoadMoreError(false);
+    setLoadedPageCursor(null);
+  }, [queueScope]);
+  const loadMore = async () => {
+    if (!lastQueueCursor || isLoadingMore) return;
+    setIsLoadingMore(true);
+    setLoadMoreError(false);
+    try {
+      const page = await fetchDoctorQueue(queueScope, lastQueueCursor);
+      setQueuePages((previous) => [...previous, page]);
+      setLoadedPageCursor(lastQueueCursor);
+    } catch {
+      setLoadMoreError(true);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+  const lastQueueCursor = queuePages.length > 0
+    ? queuePages[queuePages.length - 1].next_cursor
+    : queueQuery.data?.next_cursor;
+  const canLoadMore = queuePages.length === 0
+    ? Boolean(queueQuery.data?.next_cursor)
+    : Boolean(lastQueueCursor && loadedPageCursor);
+
 
   const handleSignOut = async () => {
     await logout();
@@ -114,6 +165,14 @@ export function DoctorDashboardPage() {
   const t = getDoctorUi(user?.interface_language);
   const totalSubmissions14d =
     data?.activity.reduce((sum, item) => sum + item.submitted_count, 0) ?? 0;
+  const visibleQueue = queueItems.filter((item) => {
+    if (!recordsMode) return true;
+    const query = recordsSearch.trim().toLocaleLowerCase();
+    const dateIso = item.submitted_at ? item.submitted_at.slice(0, 10) : "";
+    const dateFormatted = formatIndiaDateTime(item.submitted_at);
+    return !query || `${item.patient_name} ${item.id} ${dateIso} ${dateFormatted} ${item.patient_language ?? ""} ${item.symptoms?.join(" ") ?? ""}`.toLocaleLowerCase().includes(query);
+  });
+  const recordsActiveCases = queueItems.filter((item) => item.status !== "replied");
 
   return (
     <AppShell
@@ -161,14 +220,46 @@ export function DoctorDashboardPage() {
 
         {isError && (
           <ErrorState
-            title="Could not load doctor dashboard"
-            message="We could not fetch your review queue right now. Please try again."
-            onRetry={() => void refetch()}
+            title={t.dashboard.loadErrorTitle}
+            message={t.dashboard.loadError}
+            retryLabel={t.dashboard.retry}
+            onRetry={() => { void refetch(); void queueQuery.refetch(); }}
           />
         )}
 
-        {!isLoading && !isError && data && (
+        {recordsMode && !isLoading && !isError && (
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-2">
+                  <h2 className="text-h4 font-semibold text-ink-900">{t.dashboard.patientRecords}</h2>
+                  <p className="text-small text-ink-700">{t.dashboard.retention}</p>
+                  <p className="text-small text-ink-700">Only cases claimed by your account are listed. Search by date, patient name, or case code. SunoCare AI does not diagnose or suggest medicines.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="min-h-11 rounded-lg border border-ink-300 px-4 text-small font-semibold text-ink-800 hover:bg-ink-50 print:hidden cursor-pointer"
+                >
+                  Print records
+                </button>
+              </div>
+            </CardHeader>
+            <CardBody className="space-y-4">
+              <label className="block text-small font-medium text-ink-800 print:hidden" htmlFor="patient-record-search">{t.dashboard.searchRecords}</label>
+              <input id="patient-record-search" type="search" placeholder="Search by date (YYYY-MM-DD), patient name, or code" value={recordsSearch} onChange={(event) => setRecordsSearch(event.target.value)} className="min-h-12 w-full rounded-lg border border-ink-300 px-3 text-body text-ink-900 print:hidden" />
+              <div className="flex flex-wrap gap-2 print:hidden" role="group" aria-label="Patient records status">
+                <button type="button" aria-pressed={recordsScope === "mine"} onClick={() => setRecordsScope("mine")} className="min-h-11 flex-1 rounded-lg border border-ink-300 px-4 font-semibold sm:flex-none">Active claimed cases</button>
+                <button type="button" aria-pressed={recordsScope === "replied"} onClick={() => setRecordsScope("replied")} className="min-h-11 flex-1 rounded-lg border border-ink-300 px-4 font-semibold sm:flex-none">Replied cases</button>
+              </div>
+              {queueQuery.isError ? <ErrorState title={t.dashboard.loadErrorTitle} message={t.dashboard.queueError} retryLabel={t.dashboard.retry} onRetry={() => void queueQuery.refetch()} /> : queueQuery.isLoading ? <Skeleton variant="rectangular" className="h-24 rounded-xl" /> : (recordsScope === "mine" ? recordsActiveCases.filter((item) => { const q = recordsSearch.trim().toLocaleLowerCase(); const d = item.submitted_at ? item.submitted_at.slice(0, 10) : ""; const df = formatIndiaDateTime(item.submitted_at); return !q || `${item.patient_name} ${item.id} ${d} ${df} ${item.patient_language ?? ""} ${item.symptoms?.join(" ") ?? ""}`.toLocaleLowerCase().includes(q); }) : visibleQueue).length ? <><ul className="divide-y divide-ink-100">{(recordsScope === "mine" ? recordsActiveCases.filter((item) => { const q = recordsSearch.trim().toLocaleLowerCase(); const d = item.submitted_at ? item.submitted_at.slice(0, 10) : ""; const df = formatIndiaDateTime(item.submitted_at); return !q || `${item.patient_name} ${item.id} ${d} ${df} ${item.patient_language ?? ""} ${item.symptoms?.join(" ") ?? ""}`.toLocaleLowerCase().includes(q); }) : visibleQueue).map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="space-y-1"><Link to={`/doctor/consultations/${item.id}`} className="font-semibold text-brand-700 underline">{item.patient_name}</Link><p className="text-small text-ink-600">Code: {item.id.slice(0, 8)} · {formatIndiaDateTime(item.submitted_at)} · {item.patient_language ?? "Language not stated"}</p><p className="text-caption text-ink-500">Timeline: Submitted → Claimed → {item.status === "replied" ? "Replied" : item.status === "reviewed" ? "Reviewed" : "In review"}</p></div><Badge variant={statusVariant[item.status]}>{statusLabel[item.status]}</Badge></li>)}</ul>{canLoadMore && <div className="flex flex-wrap items-center gap-3 print:hidden">{loadMoreError && <span role="alert">{t.dashboard.queueError}</span>}<button type="button" className="min-h-11 rounded-lg border px-4 font-semibold" disabled={isLoadingMore} onClick={() => void loadMore()}>{isLoadingMore ? t.dashboard.loadingMore : t.dashboard.loadMore}</button></div>}</> : <p className="text-small text-ink-700">{t.dashboard.noRecords}</p>}
+            </CardBody>
+          </Card>
+        )}
+
+        {!recordsMode && !isLoading && !isError && data && (
           <>
+            {hasQueueError && <ErrorState title={t.dashboard.loadErrorTitle} message={t.dashboard.queueError} retryLabel={t.dashboard.retry} onRetry={() => void queueQuery.refetch()} />}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard
                 label={t.dashboard.open}
@@ -199,6 +290,7 @@ export function DoctorDashboardPage() {
                 <Badge variant="neutral">{t.dashboard.autoRefresh}</Badge>
               </CardHeader>
               <CardBody className="space-y-4">
+
                 <Tabs
                   activeTabId={activeScope}
                   onChange={(tabId) => setActiveScope(tabId as "open" | "mine" | "replied")}
@@ -211,7 +303,7 @@ export function DoctorDashboardPage() {
                       },
                       {
                         id: "mine",
-                        label: `My patients (${data.counts.mine})`,
+                        label: `${t.dashboard.mine} (${data.counts.mine})`,
                         content: null,
                       },
                       {
@@ -223,9 +315,11 @@ export function DoctorDashboardPage() {
                   }
                 />
 
-                {queueQuery.isLoading ? (
+                {hasQueueError ? (
+                  <ErrorState title={t.dashboard.loadErrorTitle} message={t.dashboard.queueError} retryLabel={t.dashboard.retry} onRetry={() => void queueQuery.refetch()} />
+                ) : queueQuery.isLoading ? (
                   <Skeleton variant="rectangular" className="h-32 rounded-xl" />
-                ) : (queueQuery.data?.length ?? 0) === 0 ? (
+                ) : queueItems.length === 0 ? (
                   <EmptyState
                     icon={<Clock className="h-6 w-6" aria-hidden="true" />}
                     title="No consultations in this list"
@@ -251,7 +345,7 @@ export function DoctorDashboardPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-ink-100 text-small">
-                          {(queueQuery.data ?? []).map((item) => (
+                          {visibleQueue.map((item) => (
                             <tr
                               key={item.id}
                               className="odd:bg-white even:bg-ink-50/40 hover:bg-brand-50/40 transition-colors"
@@ -289,7 +383,7 @@ export function DoctorDashboardPage() {
 
                     {/* Mobile stacked cards */}
                     <ul className="space-y-3 md:hidden">
-                      {(queueQuery.data ?? []).map((item) => (
+                      {visibleQueue.map((item) => (
                         <li key={item.id}>
                           <Link
                             to={`/doctor/consultations/${item.id}`}

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Clock, Download, HelpCircle, Pause, Play, Printer, Send, Stethoscope, ZoomIn, ZoomOut } from "lucide-react";
 import { PatientLayout } from "../components/layout/PatientLayout";
-import { Alert, Badge, Button, Card, CardBody, Input, ListenButton, Modal } from "../components/ui";
+import { Alert, Badge, Button, Card, CardBody, ErrorState, Input, ListenButton, Modal } from "../components/ui";
 import { formatAccessCode } from "../content/intakeTranslations";
 import { getPatientLanguage, getPatientLanguageName, getPatientStrings, savePatientLanguage, type PatientLanguage } from "../content/patientLanguage";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
@@ -54,7 +54,7 @@ export function TrackReplyPage() {
   const statusQuery = useQuery({
     queryKey: ["intake", "status"],
     queryFn: fetchIntakeStatus,
-    retry: false,
+    retry: 2,
     refetchInterval: 15_000,
   });
 
@@ -63,7 +63,7 @@ export function TrackReplyPage() {
     queryFn: fetchPatientReply,
     enabled: Boolean(statusQuery.data?.replied_at),
     refetchInterval: 15_000,
-    retry: false,
+    retry: 2,
   });
 
   const aiStatusQuery = useQuery({
@@ -232,7 +232,8 @@ export function TrackReplyPage() {
           </p>
         </div>
 
-        {statusQuery.isError && <Alert variant="warning">{text.track.statusError}</Alert>}
+        {statusQuery.isError && <ErrorState title={text.dashboard.statusErrorTitle} message={text.track.statusError} retryLabel={text.dashboard.retry} onRetry={() => void statusQuery.refetch()} />}
+        {statusQuery.isFetching && !statusQuery.isLoading && <p role="status" className="text-sm text-slate-600">{text.common.loading}</p>}
 
         <Card className="print:hidden">
           <CardBody>
@@ -437,7 +438,7 @@ export function TrackReplyPage() {
                   {replyImages.length > 0 && (
                     <section className="space-y-3">
                       <h3 className="font-semibold text-slate-900">{text.track.prescriptionImages}</h3>
-                      <p className="text-sm text-slate-700">Original prescription attachment; not read or translated.</p>
+                      <p className="text-sm text-slate-700">{text.track.originalAttachmentNotice}</p>
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                         {replyImages.map((file) => (
                           <button key={file.id} type="button" onClick={() => void openReplyImage(file)} className="min-h-24 rounded-xl border border-slate-300 bg-slate-50 p-3 text-left font-semibold text-sky-800">
@@ -450,7 +451,7 @@ export function TrackReplyPage() {
 
                   <Alert variant="info">{text.track.replyNotice}</Alert>
                   {imageError && <Alert variant="warning">{imageError}</Alert>}
-                  {replyQuery.isError && <Alert variant="warning">{text.track.refreshError}</Alert>}
+                  {replyQuery.isError && <ErrorState title={text.dashboard.replyErrorTitle} message={text.track.refreshError} retryLabel={text.dashboard.retry} onRetry={() => void replyQuery.refetch()} />}
                 </div>
               ) : (
                 <Alert variant="info">

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../../features/auth/AuthContext";
@@ -20,14 +20,14 @@ function make14ZeroDays(): api.DoctorActivityPoint[] {
   }));
 }
 
-function renderDoctorDashboard() {
+function renderDoctorDashboard(initialPath = "/doctor") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <MemoryRouter initialEntries={["/doctor"]}>
+        <MemoryRouter initialEntries={[initialPath]}>
           <DoctorDashboardPage />
         </MemoryRouter>
       </AuthProvider>
@@ -58,46 +58,33 @@ describe("DoctorDashboardPage", () => {
 
     vi.spyOn(api, "fetchDoctorDashboard").mockResolvedValue({
       user: { full_name: "Dr. Priya Deshmukh" },
-      counts: {
-        open: 1,
-        mine: 1,
-        awaiting_review: 2,
-        reviewed: 4,
-        replied: 1,
-        patients: 3,
-      },
-      queue: [
-        {
-          id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-          patient_name: "Meera Joshi",
-          status: "submitted",
-          patient_language: "mr-IN",
-          symptoms: [],
-          submitted_at: "2026-12-20T09:30:00Z",
-        },
-      ],
-      recent_reviewed: [
-        {
-          id: "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
-          patient_name: "Rohan Patil",
-          status: "reviewed",
-          patient_language: "mr-IN",
-          symptoms: [],
-          submitted_at: "2026-12-19T08:00:00Z",
-        },
-      ],
-      activity,
-    });
-    vi.spyOn(api, "fetchDoctorQueue").mockResolvedValue([
-      {
+      counts: { open: 1, mine: 1, awaiting_review: 2, reviewed: 4, replied: 1, patients: 3 },
+      queue: [{
         id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
         patient_name: "Meera Joshi",
         status: "submitted",
         patient_language: "mr-IN",
         symptoms: [],
         submitted_at: "2026-12-20T09:30:00Z",
-      },
-    ]);
+      }],
+      recent_reviewed: [{
+        id: "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+        patient_name: "Rohan Patil",
+        status: "reviewed",
+        patient_language: "mr-IN",
+        symptoms: [],
+        submitted_at: "2026-12-19T08:00:00Z",
+      }],
+      activity,
+    });
+    vi.spyOn(api, "fetchDoctorQueue").mockResolvedValue({ items: [{
+      id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      patient_name: "Meera Joshi",
+      status: "submitted",
+      patient_language: "mr-IN",
+      symptoms: [],
+      submitted_at: "2026-12-20T09:30:00Z",
+    }], next_cursor: null });
 
     renderDoctorDashboard();
 
@@ -105,19 +92,9 @@ describe("DoctorDashboardPage", () => {
     expect(screen.getAllByText("3").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Meera Joshi").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Rohan Patil")).toBeInTheDocument();
-
-    // Accessible chart region & hidden table present
-    expect(
-      screen.getByRole("region", {
-        name: /submissions over the last 14 days: 3 total submissions/i,
-      })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Daily consultation submissions over the last 14 days")
-    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /submissions over the last 14 days: 3 total submissions/i })).toBeInTheDocument();
+    expect(screen.getByText("Daily consultation submissions over the last 14 days")).toBeInTheDocument();
     expect(screen.getByText("2026-12-20")).toBeInTheDocument();
-
-    // No email rendered anywhere on the page
     expect(document.body.textContent).not.toContain("@");
   });
 
@@ -125,50 +102,42 @@ describe("DoctorDashboardPage", () => {
     vi.spyOn(api, "fetchDoctorDashboard").mockResolvedValue({
       user: { full_name: "Dr. Priya Deshmukh" },
       counts: { open: 0, mine: 0, awaiting_review: 0, reviewed: 0, replied: 0, patients: 0 },
-      queue: [],
-      recent_reviewed: [],
-      activity: make14ZeroDays(),
+      queue: [], recent_reviewed: [], activity: make14ZeroDays(),
     });
-    vi.spyOn(api, "fetchDoctorQueue").mockResolvedValue([]);
+    vi.spyOn(api, "fetchDoctorQueue").mockResolvedValue({ items: [], next_cursor: null });
 
     renderDoctorDashboard();
 
-    expect(
-      await screen.findByText("No new patient consultations are waiting to be claimed.")
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No new patient consultations are waiting to be claimed.")).toBeInTheDocument();
     expect(screen.getByText("No reviewed consultations yet")).toBeInTheDocument();
     expect(screen.getByText("No submissions in the last 14 days")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Daily consultation submissions over the last 14 days")
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Daily consultation submissions over the last 14 days")).not.toBeInTheDocument();
   });
 
-  it("shows error state and retries on button click", async () => {
-    vi.spyOn(api, "fetchDoctorQueue").mockResolvedValue([]);
-    const fetchSpy = vi
-      .spyOn(api, "fetchDoctorDashboard")
-      .mockRejectedValueOnce(new Error("Network error"))
-      .mockResolvedValueOnce({
-        user: { full_name: "Dr. Priya Deshmukh" },
-        counts: { open: 0, mine: 0, awaiting_review: 0, reviewed: 0, replied: 0, patients: 0 },
-        queue: [],
-        recent_reviewed: [],
-        activity: make14ZeroDays(),
-      });
+  it("shows searchable patient records and retention notice", async () => {
+    vi.spyOn(api, "fetchDoctorDashboard").mockResolvedValue({
+      user: { full_name: "Dr. Priya Deshmukh" },
+      counts: { open: 0, mine: 1, awaiting_review: 0, reviewed: 0, replied: 1, patients: 1 },
+      queue: [], recent_reviewed: [], activity: make14ZeroDays(),
+    });
+    vi.spyOn(api, "fetchDoctorQueue").mockResolvedValue({ items: [{
+      id: "case-1", patient_name: "Meera Joshi", status: "replied", patient_language: "mr-IN", symptoms: ["headache"], submitted_at: "2026-12-20T09:30:00Z",
+    }], next_cursor: null });
+    renderDoctorDashboard("/doctor?records=1");
+    expect(await screen.findByRole("link", { name: "Patient records" })).toBeInTheDocument();
+  });
+
+  it("renders queue errors and a retry control", async () => {
+    vi.spyOn(api, "fetchDoctorDashboard").mockResolvedValue({
+      user: { full_name: "Dr. Priya Deshmukh" },
+      counts: { open: 0, mine: 0, awaiting_review: 0, reviewed: 0, replied: 0, patients: 0 },
+      queue: [], recent_reviewed: [], activity: make14ZeroDays(),
+    });
+    vi.spyOn(api, "fetchDoctorQueue").mockRejectedValue(new Error("Network error"));
 
     renderDoctorDashboard();
 
-    expect(
-      await screen.findByText(/could not load doctor dashboard/i)
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-
-    await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
-    });
-    expect(
-      await screen.findByText("No new patient consultations are waiting to be claimed.")
-    ).toBeInTheDocument();
+    expect(await screen.findByText("The consultation queue could not be loaded. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

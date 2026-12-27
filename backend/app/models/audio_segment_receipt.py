@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +14,8 @@ class AudioSegmentReceipt(Base):
     __tablename__ = "audio_segment_receipts"
     __table_args__ = (
         UniqueConstraint("consultation_id", "session_id", "seq", name="uq_audio_segment_seq"),
+        CheckConstraint("seq >= 0", name="ck_audio_segment_receipts_seq_nonnegative"),
+        CheckConstraint("duration_seconds >= 0", name="ck_audio_segment_receipts_duration_nonnegative"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

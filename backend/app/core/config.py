@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     POSTGRES_USER: str = "sunocare"
     POSTGRES_PASSWORD: str = "dev_password_change_me"
     DATABASE_URL: str = "postgresql+psycopg://sunocare:dev_password_change_me@db:5432/sunocare"
+    DB_POOL_SIZE: int = Field(default=3, ge=1, le=20)
+    DB_MAX_OVERFLOW: int = Field(default=2, ge=0, le=20)
+    DB_POOL_TIMEOUT_SECONDS: int = Field(default=15, ge=1, le=120)
+    DB_POOL_RECYCLE_SECONDS: int = Field(default=300, ge=60, le=3600)
+    DB_CONNECT_TIMEOUT_SECONDS: int = Field(default=10, ge=1, le=60)
 
     ENVIRONMENT: str = "development"
     BACKEND_SECRET_KEY: str = "replace-with-generated-value"
@@ -33,7 +38,12 @@ class Settings(BaseSettings):
     SARVAM_TRANSLATE_MODEL: str = "sarvam-translate:v1"
     SARVAM_TTS_MODEL: str = "bulbul:v3"
     SARVAM_TTS_SPEAKER: str = "shubh"
-    SARVAM_LLM_MODEL: str = "sarvam-m"
+    SARVAM_LLM_MODEL: str = "sarvam-105b"
+    BHASHINI_USER_ID: str = ""
+    BHASHINI_ULCA_API_KEY: str = ""
+    BHASHINI_PIPELINE_ID: str = ""
+    BHASHINI_CONFIG_URL: str = "https://meity-auth.ulcacontrib.org/ulca/apis/v0/model/getModelsPipeline"
+    BHASHINI_INFERENCE_URL: str = "https://dhruva-api.bhashini.gov.in/services/inference/pipeline"
     TRANSLATE_MAX_CHARS: int = 4000
     TTS_MAX_CHARS: int = 1500
 
@@ -68,6 +78,11 @@ class Settings(BaseSettings):
             for origin in self.CORS_ORIGINS.split(",")
             if origin.strip() and origin.strip() != "*"
         ]
+
+    @property
+    def bhashini_configured(self) -> bool:
+        """Return True only when real Bhashini ULCA credentials are set."""
+        return bool(self.BHASHINI_USER_ID.strip() and self.BHASHINI_ULCA_API_KEY.strip())
 
     @property
     def ai_configured(self) -> bool:

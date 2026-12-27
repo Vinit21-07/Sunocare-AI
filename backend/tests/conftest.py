@@ -52,8 +52,11 @@ def test_engine():
     alembic_cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic" / "alembic.ini"))
     alembic_cfg.set_main_option("sqlalchemy.url", test_url)
 
-    # Ensure clean schema in test DB
+    # Use a fresh schema so every run verifies the complete migration chain.
     engine = create_engine(test_url, pool_pre_ping=True)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("DROP SCHEMA public CASCADE")
+        connection.exec_driver_sql("CREATE SCHEMA public")
     command.upgrade(alembic_cfg, "head")
 
     yield engine

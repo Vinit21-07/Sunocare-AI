@@ -86,7 +86,7 @@ export function ListenButton({
   onPlaybackComplete,
 }: ListenButtonProps) {
   const copy = getPatientStrings(uiLanguage).listen;
-  const supportedLanguage = isPatientTtsSupported(language);
+  const sarvamLanguageSupported = isPatientTtsSupported(language);
   const [audioState, setAudioState] = useState<AudioState>("idle");
   const [pace, setPace] = useState<ListenButtonPace>(initialPace);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -159,7 +159,7 @@ export function ListenButton({
     setAudioState("loading");
 
     // 1. Try server TTS
-    if (ttsConfigured) {
+    if (ttsConfigured && sarvamLanguageSupported) {
       try {
         const buffer = await synthesizeSpeech({
           text,
@@ -226,9 +226,6 @@ export function ListenButton({
           ? errorMsg ?? copy.audioError
           : "";
 
-  if (!supportedLanguage) {
-    return <p role="note" className={`text-sm text-slate-600 ${className}`}>{copy.audioUnavailable}</p>;
-  }
 
   return (
     <div className={`inline-flex flex-wrap items-center gap-2 ${className}`}>

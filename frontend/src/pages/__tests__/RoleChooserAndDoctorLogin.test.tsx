@@ -286,7 +286,7 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
       </AppShell>
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Account menu for Dr. Example" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account: Dr. Example" }));
     expect(screen.getByRole("menuitem", { name: "Dashboard" })).toHaveAttribute("href", "/doctor");
     expect(screen.getByRole("menuitem", { name: "Sign out everywhere" })).toBeInTheDocument();
 
@@ -294,7 +294,7 @@ describe("RoleChooserPage & DoctorLoginPage", () => {
     expect(window.localStorage.getItem(ROLE_STORAGE_KEY)).toBeNull();
     expect(signOut).toHaveBeenCalledOnce();
 
-    fireEvent.click(screen.getByRole("button", { name: "Account menu for Dr. Example" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account: Dr. Example" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "StrongPass123" } });
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "NewStrongPass456" } });

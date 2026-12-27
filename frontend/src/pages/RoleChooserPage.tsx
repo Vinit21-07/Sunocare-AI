@@ -15,7 +15,7 @@ export function RoleChooserPage() {
     description: "Choose whether you are a patient or a doctor to continue.",
   });
 
-  const { user, isLoading, logout } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
 
   const [greetingIndex, setGreetingIndex] = useState(0);
@@ -141,9 +141,8 @@ export function RoleChooserPage() {
           <div className="grid gap-5 sm:grid-cols-2">
             <button
               type="button"
-              disabled={isLoading}
               onClick={handleChoosePatient}
-              className="role-chooser-card group relative flex flex-col items-start justify-between rounded-3xl border-2 border-brand-200 bg-white/95 p-7 text-left shadow-md transition-all duration-200 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer min-h-[200px] disabled:cursor-wait disabled:opacity-70"
+              className="role-chooser-card group relative flex min-h-[200px] flex-col items-start justify-between rounded-3xl border-2 border-brand-200 bg-white/95 p-5 text-left shadow-md transition-all duration-200 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer sm:p-7"
             >
               <div className="space-y-3">
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
@@ -162,9 +161,8 @@ export function RoleChooserPage() {
 
             <button
               type="button"
-              disabled={isLoading}
               onClick={handleChooseDoctor}
-              className="role-chooser-card group relative flex flex-col items-start justify-between rounded-3xl border-2 border-ink-200 bg-white/95 p-7 text-left shadow-md transition-all duration-200 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer min-h-[200px] disabled:cursor-wait disabled:opacity-70"
+              className="role-chooser-card group relative flex min-h-[200px] flex-col items-start justify-between rounded-3xl border-2 border-ink-200 bg-white/95 p-5 text-left shadow-md transition-all duration-200 hover:border-brand-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 cursor-pointer sm:p-7"
             >
               <div className="space-y-3">
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-50 text-accent-600">
