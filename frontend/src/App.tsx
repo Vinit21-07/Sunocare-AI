@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Analytics } from "@vercel/analytics/react";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { AuthSessionRedirect } from "./components/auth/AuthSessionRedirect";
 import { Navbar, PageContainer } from "./components/layout";
@@ -81,6 +82,7 @@ export function App() {
         <AuthProvider>
           <ToastProvider>
             <AuthSessionRedirect />
+            <Analytics />
             <Suspense fallback={<PublicSuspenseFallback />}>
               <Routes>
                 <Route path="/" element={<RoleChooserPage />} />
