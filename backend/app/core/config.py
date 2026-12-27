@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     COOKIE_NAME: str = "sunocare_session"
     COOKIE_SECURE: bool = False
     CORS_ORIGINS: str = "http://localhost:5173"
+    TRUST_PROXY_HEADERS: bool = True
+    DOCTOR_INVITE_CODES: str = ""
+    REQUIRE_DOCTOR_INVITE_CODE: bool = False
+    REQUIRE_DOCTOR_VERIFICATION: bool = False
 
     AI_PROVIDER: str = "none"
     TRANSLATION_PROVIDER: str | None = None
@@ -78,6 +82,13 @@ class Settings(BaseSettings):
             for origin in self.CORS_ORIGINS.split(",")
             if origin.strip() and origin.strip() != "*"
         ]
+
+    @property
+    def doctor_invite_codes_set(self) -> frozenset[str]:
+        """Parse comma-separated doctor invite codes."""
+        return frozenset(
+            code.strip() for code in self.DOCTOR_INVITE_CODES.split(",") if code.strip()
+        )
 
     @property
     def bhashini_configured(self) -> bool:

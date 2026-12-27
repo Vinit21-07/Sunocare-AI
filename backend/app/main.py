@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.ai import router as ai_router
 from app.api.audio import router as audio_router
 from app.api.auth import router as auth_router
+from app.api.clinics import router as clinics_router
 from app.api.doctor import router as doctor_router
 from app.api.guest import router as guest_router
 from app.api.intake import router as intake_router
@@ -23,6 +24,7 @@ from app.api.translate import router as translate_router
 from app.api.tts import router as tts_router
 from app.api.ws import router as ws_router
 from app.core.config import Settings, get_settings
+from app.core.observability import metrics_registry
 from app.core.security import validate_secret_key_at_startup
 from app.db.session import SessionLocal, get_db
 from app.services.guest_service import purge_expired_guests
@@ -97,7 +99,27 @@ async def request_id_and_security_headers(request: Request, call_next):
     req_id = incoming_id[:64] if incoming_id else str(uuid.uuid4())
     request.state.request_id = req_id
 
+    # CSRF origin protection for state-changing browser requests
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        origin = request.headers.get("origin")
+        if origin:
+            allowed_origins = {o.rstrip("/") for o in settings.cors_origins_list}
+            req_origin = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
+            if origin.rstrip("/") not in allowed_origins and origin.rstrip("/") != req_origin:
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={
+                        "detail": "Cross-site request blocked.",
+                        "code": "csrf_origin_rejected",
+                        "request_id": req_id,
+                        "errors": [],
+                    },
+                    headers={"X-Request-ID": req_id},
+                )
+
     response = await call_next(request)
+    if response.status_code >= 500:
+        metrics_registry.record_http_error()
     response.headers["X-Request-ID"] = req_id
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -178,6 +200,7 @@ async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSON
 
 
 app.include_router(auth_router, prefix="/api")
+app.include_router(clinics_router, prefix="/api")
 app.include_router(guest_router, prefix="/api")
 app.include_router(intake_router, prefix="/api")
 app.include_router(ai_router, prefix="/api")
@@ -209,6 +232,12 @@ def health_check(
         "ai_provider": app_settings.AI_PROVIDER,
         "ai_configured": app_settings.ai_configured,
     }
+
+
+@app.get("/api/health/metrics")
+def health_metrics() -> dict[str, object]:
+    """Return metadata-only operational metrics (uptime, errors, provider counts; no patient text)."""
+    return metrics_registry.snapshot()
 
 
 @app.get("/{frontend_path:path}", include_in_schema=False)

@@ -57,6 +57,12 @@ class User(Base):
         server_default="true",
         nullable=False,
     )
+    is_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default="true",
+        nullable=False,
+    )
     is_guest: Mapped[bool] = mapped_column(
         Boolean,
         default=False,

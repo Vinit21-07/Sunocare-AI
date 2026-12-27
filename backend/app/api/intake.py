@@ -353,3 +353,184 @@ def answer_question(
     """Save the patient's answer to a doctor follow-up question."""
     q = answer_doctor_question(db, current_user, question_id, payload.text)
     return DoctorQuestionItem.model_validate(q)
+
+
+@router.post("/consent")
+def record_versioned_consent(
+    consent_version: str = "v1.0",
+    scope: str = "intake",
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Record explicit versioned patient consent."""
+    from app.models.security_audit import ConsentRecord
+    from app.services.audit_service import log_audit_event
+
+    draft = get_or_create_open_draft(db, current_user)
+    now = datetime.now(timezone.utc)
+    record = ConsentRecord(
+        user_id=current_user.id,
+        consultation_id=draft.id,
+        consent_version=consent_version[:32],
+        scope=scope[:32],
+        accepted_at=now,
+    )
+    draft.consent_at = now
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    log_audit_event(
+        db,
+        action="consent_accepted",
+        actor_id=current_user.id,
+        actor_role=current_user.role.value,
+        resource_type="consent",
+        resource_id=str(record.id),
+        metadata={"consent_version": record.consent_version, "scope": record.scope},
+    )
+    return {
+        "id": str(record.id),
+        "consent_version": record.consent_version,
+        "scope": record.scope,
+        "accepted_at": record.accepted_at.isoformat(),
+    }
+
+
+@router.post("/consent/withdraw")
+def withdraw_consent(
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Withdraw active consent records for this patient and clear open draft consent_at."""
+    from app.models.security_audit import ConsentRecord
+    from app.services.audit_service import log_audit_event
+
+    now = datetime.now(timezone.utc)
+    records = list(
+        db.scalars(
+            select(ConsentRecord).where(
+                ConsentRecord.user_id == current_user.id,
+                ConsentRecord.withdrawn_at.is_(None),
+            )
+        ).all()
+    )
+    for rec in records:
+        rec.withdrawn_at = now
+    drafts = list(
+        db.scalars(
+            select(Consultation).where(
+                Consultation.patient_id == current_user.id,
+                Consultation.status == ConsultationStatus.DRAFT,
+            )
+        ).all()
+    )
+    for d in drafts:
+        d.consent_at = None
+    db.commit()
+    log_audit_event(
+        db,
+        action="consent_withdrawn",
+        actor_id=current_user.id,
+        actor_role=current_user.role.value,
+        resource_type="consent",
+        metadata={"withdrawn_count": len(records)},
+    )
+    return {"withdrawn_count": len(records), "withdrawn_at": now.isoformat()}
+
+
+@router.get("/export")
+def export_patient_data(
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Export all data belonging to the current patient (JSON, no other users' data)."""
+    from app.models.security_audit import ConsentRecord
+    from app.services.audit_service import log_audit_event
+
+    consultations = list(
+        db.scalars(
+            select(Consultation).where(Consultation.patient_id == current_user.id)
+        ).all()
+    )
+    consents = list(
+        db.scalars(
+            select(ConsentRecord).where(ConsentRecord.user_id == current_user.id)
+        ).all()
+    )
+    log_audit_event(
+        db,
+        action="patient_data_exported",
+        actor_id=current_user.id,
+        actor_role=current_user.role.value,
+        resource_type="user",
+        resource_id=str(current_user.id),
+    )
+    return {
+        "user": {
+            "id": str(current_user.id),
+            "full_name": current_user.full_name,
+            "is_guest": current_user.is_guest,
+            "access_code": current_user.access_code,
+            "created_at": current_user.created_at.isoformat(),
+        },
+        "consultations": [
+            {
+                "id": str(c.id),
+                "status": c.status.value,
+                "patient_language": c.patient_language,
+                "transcript_original": c.transcript_original,
+                "transcript_edited": c.transcript_edited,
+                "translation_en": c.translation_en,
+                "symptoms": c.symptoms,
+                "body_areas": c.body_areas,
+                "intake_details": c.intake_details,
+                "doctor_reply_text": c.doctor_reply_text,
+                "doctor_reply_translated": c.doctor_reply_translated,
+                "submitted_at": c.submitted_at.isoformat() if c.submitted_at else None,
+            }
+            for c in consultations
+        ],
+        "consents": [
+            {
+                "id": str(rec.id),
+                "consent_version": rec.consent_version,
+                "scope": rec.scope,
+                "accepted_at": rec.accepted_at.isoformat(),
+                "withdrawn_at": rec.withdrawn_at.isoformat() if rec.withdrawn_at else None,
+            }
+            for rec in consents
+        ],
+    }
+
+
+@router.delete("/data")
+def delete_patient_data(
+    response: Response,
+    current_user: User = Depends(require_role(UserRole.PATIENT)),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Delete the current patient account and cascade-delete all consultations, files, and consents."""
+    from app.core.config import get_settings
+    from app.services.audit_service import log_audit_event
+
+    actor_id = current_user.id
+    role_val = current_user.role.value
+    db.delete(current_user)
+    db.commit()
+    settings = get_settings()
+    response.delete_cookie(
+        key=settings.COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+    )
+    log_audit_event(
+        db,
+        action="patient_data_deleted",
+        actor_id=actor_id,
+        actor_role=role_val,
+        resource_type="user",
+        resource_id=str(actor_id),
+    )
+    return {"detail": "Your data has been deleted."}

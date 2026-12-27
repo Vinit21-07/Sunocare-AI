@@ -76,9 +76,7 @@ export function LandingPage() {
               </h1>
 
               <p className="text-body text-ink-700 max-w-xl">
-                SunoCare AI helps patients in India describe symptoms by voice, touch, or text—with
-                no account or password—and gives doctors clear, verifiable summaries. SunoCare AI is
-                a communication and documentation assistant and does not diagnose or prescribe.
+                Describe in your language. A doctor reviews and advises. AI only translates.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -151,7 +149,7 @@ export function LandingPage() {
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
                 <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               </span>
-              <span>Never diagnoses or prescribes</span>
+              <span>Doctor reviews &amp; advises</span>
             </div>
             <div className="flex items-center gap-2.5 text-small font-medium text-ink-800">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">

@@ -53,6 +53,12 @@ class Consultation(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    clinic_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("clinics.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[ConsultationStatus] = mapped_column(
         Enum(
             ConsultationStatus,

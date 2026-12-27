@@ -184,7 +184,7 @@ export function RoleChooserPage() {
 
           <div className="space-y-2 pt-2">
             <p className="text-small font-medium text-amber-800">
-              Emergency? Call 112 now. SunoCare AI does not diagnose or prescribe.
+              Emergency? Call 112 now. Describe in your language. A doctor reviews and advises. AI only translates.
             </p>
             <Link
               to="/home"

@@ -26,6 +26,21 @@ from app.schemas.intake import FIXED_REPLY_NOTICE, ConsultationFileMeta, DoctorQ
 
 
 def get_doctor_dashboard(db: Session, doctor: User) -> DoctorDashboardResponse:
+    if not doctor.is_verified:
+        today_utc = datetime.now(UTC).date()
+        start_date = today_utc - timedelta(days=13)
+        return DoctorDashboardResponse(
+            user=DoctorUserSummary(full_name=doctor.full_name),
+            counts=DoctorDashboardCounts(
+                open=0, mine=0, awaiting_review=0, reviewed=0, replied=0, patients=0
+            ),
+            queue=[],
+            recent_reviewed=[],
+            activity=[
+                DoctorActivityPoint(date=(start_date + timedelta(days=i)).isoformat(), submitted_count=0)
+                for i in range(14)
+            ],
+        )
     non_draft_statuses = (ConsultationStatus.SUBMITTED, ConsultationStatus.REVIEWED, ConsultationStatus.REPLIED)
     open_count = int(db.scalar(select(func.count(Consultation.id)).where(
         Consultation.status == ConsultationStatus.SUBMITTED, Consultation.doctor_id.is_(None)
@@ -111,6 +126,8 @@ def list_doctor_queue(
     limit: int = 50,
     cursor: str | None = None,
 ) -> tuple[list[DoctorQueueItem], str | None]:
+    if not doctor.is_verified:
+        return [], None
     limit = max(1, min(limit, 100))
     timestamp_expr = Consultation.replied_at if scope == "replied" else Consultation.submitted_at
     stmt = select(
@@ -193,6 +210,11 @@ def list_doctor_queue(
 
 
 def _get_accessible_consultation(db: Session, consultation_id: uuid.UUID, doctor: User) -> Consultation:
+    if not doctor.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Doctor account is pending verification.",
+        )
     consultation = db.scalar(select(Consultation).where(Consultation.id == consultation_id))
     if consultation is None or consultation.status == ConsultationStatus.DRAFT:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Consultation not found.")

@@ -15,6 +15,7 @@ class RegisterRequest(BaseModel):
     role: UserRole
     accepted_terms: bool
     remember: bool = True
+    invite_code: str | None = None
 
     @field_validator("full_name")
     @classmethod
@@ -94,6 +95,7 @@ class UserResponse(BaseModel):
     email: str | None = None
     role: UserRole
     is_guest: bool = False
+    is_verified: bool = True
     access_code: str | None = None
     speaking_language: str | None = None
     interface_language: str | None = None

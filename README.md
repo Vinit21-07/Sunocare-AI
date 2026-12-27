@@ -69,7 +69,7 @@ The patient language selector lists 23 options. Selection in the UI does not est
 
 ## Safety limits and planned work
 
-- This prototype does not diagnose, recommend medicines, or replace a clinician or emergency service. Call **112** for emergencies.
+- Flow: patient describes the problem -> doctor analyses it -> doctor advises or prescribes -> patient receives it in their language. AI does not diagnose or prescribe. Medical advice comes only from the doctor. Call **112** for emergencies.
 - Prescription images must remain original; do not OCR, interpret, or translate them. The doctor should separately type or dictate instructions.
 - Transcripts and AI-generated translations can be wrong. Keep original words visible and treat translations as assistance, not clinical truth.
 - Any extracted facts should be explicitly stated by the patient and grounded in exact source quotes. Extraction failure should leave the plain transcript usable.

@@ -18,7 +18,7 @@ export const siteConfig = {
   name: "SunoCare AI",
   tagline: "Inclusive Multilingual Healthcare Communication for India",
   safetyDisclaimer:
-    "SunoCare AI is a communication and documentation assistant and does not diagnose or prescribe.",
+    "AI does not diagnose or prescribe. Medical advice comes only from the doctor.",
   prototypeNote:
     "Hackathon prototype — features marked Planned or In development are not ready for clinical use.",
   // Leave team empty until real contributors are added; AboutPage hides the team section when empty.

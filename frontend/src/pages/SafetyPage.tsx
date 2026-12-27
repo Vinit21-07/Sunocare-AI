@@ -17,8 +17,7 @@ export function SafetyPage() {
             Safety &amp; privacy safeguards
           </h1>
           <p className="text-body text-ink-600">
-            SunoCare AI is a communication and documentation assistant—not a doctor. It never
-            diagnoses conditions and never recommends or prescribes medication.
+            AI does not diagnose or prescribe. Medical advice comes only from the doctor.
           </p>
         </div>
 

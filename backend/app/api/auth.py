@@ -12,6 +12,7 @@ from app.core.security import decode_access_token, hash_password, set_auth_cooki
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.schemas.auth import ChangePasswordRequest, LoginRequest, RegisterRequest, UserResponse
+from app.services.audit_service import log_audit_event
 from app.services.auth_service import (
     DuplicateEmailError,
     InvalidCredentialsError,
@@ -55,7 +56,16 @@ def _set_session_cookie(
     )
 
 
-def _client_ip(request: Request) -> str:
+def _client_ip(request: Request, settings: Settings | None = None) -> str:
+    """Extract client IP safely behind Render's reverse proxy when TRUST_PROXY_HEADERS is enabled."""
+    cfg = settings or get_settings()
+    if cfg.TRUST_PROXY_HEADERS:
+        forwarded_for = request.headers.get("x-forwarded-for", "").strip()
+        if forwarded_for:
+            return forwarded_for.split(",")[0].strip()
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
@@ -68,11 +78,32 @@ def _client_ip(request: Request) -> str:
 )
 def register(
     payload: RegisterRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> UserResponse:
-    """Register a new patient or doctor account and set the session cookie."""
+    """Register a new doctor account (checks invite code when configured) and set session cookie."""
+    invite_codes = settings.doctor_invite_codes_set
+    if settings.REQUIRE_DOCTOR_INVITE_CODE or invite_codes:
+        supplied = (payload.invite_code or "").strip()
+        if not supplied or (invite_codes and supplied not in invite_codes):
+            log_audit_event(
+                db,
+                action="doctor_register_invite_rejected",
+                actor_role="doctor",
+                outcome="denied",
+                ip_address=_client_ip(request, settings),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "detail": "A valid doctor invite code is required to register.",
+                    "code": "invalid_invite_code",
+                    "errors": [{"field": "invite_code", "message": "Enter a valid doctor invite code."}],
+                },
+            )
+
     try:
         user = register_user(db, payload)
     except DuplicateEmailError as exc:
@@ -84,6 +115,22 @@ def register(
             },
         ) from None
 
+    if settings.REQUIRE_DOCTOR_VERIFICATION:
+        user.is_verified = False
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    log_audit_event(
+        db,
+        action="doctor_register",
+        actor_id=user.id,
+        actor_role=user.role.value,
+        resource_type="user",
+        resource_id=str(user.id),
+        ip_address=_client_ip(request, settings),
+        metadata={"is_verified": user.is_verified},
+    )
     _set_session_cookie(response, user, settings, remember=payload.remember)
     return UserResponse.model_validate(user)
 

@@ -19,7 +19,6 @@ import {
   User,
   Users,
 } from "lucide-react";
-import { OrbVisual } from "../components/three/OrbVisual";
 import { AIGeneratedBadge, Alert, Badge, Button, Card, ListenButton, Textarea } from "../components/ui";
 import { intakeEn } from "../content/intake.en";
 import { intakeHi } from "../content/intake.hi";
@@ -719,7 +718,11 @@ export function StartWizardPage() {
             {inputMode === "speak" && (
               <div className="space-y-4">
                 <div className="flex justify-center">
-                  <OrbVisual audioLevel={recorder.inputLevel} size="sm" />
+                  <div
+                    aria-hidden="true"
+                    className="h-20 w-20 rounded-full bg-gradient-to-br from-brand-500 to-accent-600 shadow-md transition-transform duration-150 motion-reduce:transition-none"
+                    style={{ transform: `scale(${1 + Math.min(0.25, recorder.inputLevel * 0.25)})` }}
+                  />
                 </div>
                 <VoiceRecorder recorder={recorder} limitsLoading={limitsQuery.isLoading} />
                 {recorder.audioBlob && (
